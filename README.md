@@ -47,6 +47,9 @@ pnpm dist         # build installers into apps/desktop/release/
 Electron downloads its binary on first run. If `pnpm dev` says the binary is missing, run
 `pnpm --filter @tessera/desktop exec install-electron` once.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and code rules, and
+[docs/adr/](docs/adr/) for the decisions behind the design.
+
 ## Releases and updates
 
 Tagged releases build installers and attach them to GitHub Releases. Installed copies update
