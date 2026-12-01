@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import type { ObjectRef } from "@tessera/core";
 import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
 import { Button, Spinner } from "../components/ui";
 import { Alert } from "./ConnectionForm";
 import { EngineBadge } from "./EngineBadge";
 import { connectionSubtitle } from "./form-model";
-import { Navigator, type ObjectTab } from "../navigator/Navigator";
+import { Navigator } from "../navigator/Navigator";
 import { ObjectPanel } from "../navigator/ObjectPanel";
+import { closeTab, cycle, noTabs, openTab, setView, type Tab, type Tabs } from "../navigator/tabs";
+import { KindIcon } from "../components/icons";
 import type { ConnectionStatus } from "./useConnections";
 
 /**
@@ -70,11 +71,12 @@ export function ConnectionView({
   );
 }
 
-/** An open connection: the object tree beside the opened object. */
+/** An open connection: the object tree beside tabs of opened objects. */
 function Workspace({ connection }: { connection: ConnectionSummary }) {
-  const [opened, setOpened] = useState<{ target: ObjectRef; tab: ObjectTab } | null>(null);
+  const [state, setState] = useState<Tabs>(noTabs);
   const [notice, setNotice] = useState<string | null>(null);
   const database = connection.options["database"];
+  const active = state.tabs.find((t) => t.id === state.active);
 
   useEffect(() => {
     if (!notice) return;
@@ -90,27 +92,102 @@ function Workspace({ connection }: { connection: ConnectionSummary }) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div
+      className="flex min-h-0 flex-1"
+      onKeyDown={(e) => {
+        const ctrl = e.ctrlKey || e.metaKey;
+        if (ctrl && e.key.toLowerCase() === "w" && state.active) setState((s) => closeTab(s, s.active!));
+        else if (ctrl && e.key === "Tab") setState((s) => cycle(s, e.shiftKey ? -1 : 1));
+        else return;
+        e.preventDefault();
+      }}
+    >
       <Navigator
         connectionId={connection.id}
         preferredDatabase={typeof database === "string" ? database : undefined}
-        selected={opened?.target ?? null}
-        onOpen={(target, tab) => setOpened({ target, tab })}
+        selected={active?.target ?? null}
+        onOpen={(target, view) => setState((s) => openTab(s, target, view))}
         onCopy={copy}
       />
-      {opened ? (
-        <ObjectPanel
-          connectionId={connection.id}
-          target={opened.target}
-          tab={opened.tab}
-          onTab={(tab) => setOpened({ ...opened, tab })}
-        />
-      ) : (
-        <p className="m-auto p-8 text-center text-sm text-muted">Pick a table on the left to see its data and structure.</p>
-      )}
-      <p role="status" aria-live="polite" className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {state.tabs.length > 0 && (
+          <TabBar
+            tabs={state.tabs}
+            active={state.active}
+            onActivate={(id) => setState((s) => ({ ...s, active: id }))}
+            onClose={(id) => setState((s) => closeTab(s, id))}
+          />
+        )}
+        {/* Every open tab stays mounted, so switching back keeps its rows, sort and scroll position. */}
+        {state.tabs.map((tab) => (
+          <div key={tab.id} hidden={tab.id !== state.active} className="flex min-h-0 flex-1 flex-col">
+            <ObjectPanel
+              connectionId={connection.id}
+              target={tab.target}
+              tab={tab.view}
+              onTab={(view) => setState((s) => setView(s, tab.id, view))}
+              onNotice={setNotice}
+            />
+          </div>
+        ))}
+        {state.tabs.length === 0 && (
+          <p className="m-auto p-8 text-center text-sm text-muted">Pick a table on the left to see its data and structure.</p>
+        )}
+      </div>
+      <p role="status" aria-live="polite" className="pointer-events-none fixed bottom-10 left-1/2 z-50 -translate-x-1/2">
         {notice && <span className="rounded-md border border-border bg-panel px-3 py-1.5 text-sm shadow-lg">{notice}</span>}
       </p>
+    </div>
+  );
+}
+
+function TabBar({
+  tabs,
+  active,
+  onActivate,
+  onClose,
+}: {
+  tabs: Tab[];
+  active: string | null;
+  onActivate: (id: string) => void;
+  onClose: (id: string) => void;
+}) {
+  return (
+    <div role="tablist" aria-label="Open tables" className="flex shrink-0 overflow-x-auto border-b border-border bg-panel">
+      {tabs.map((tab) => {
+        const selected = tab.id === active;
+        const name = tab.target.path[tab.target.path.length - 1];
+        return (
+          <div
+            key={tab.id}
+            className={`group flex shrink-0 items-center border-r border-border ${selected ? "bg-bg" : "hover:bg-white/5"}`}
+            onAuxClick={(e) => {
+              if (e.button === 1) onClose(tab.id);
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              title={tab.target.path.join(".")}
+              onClick={() => onActivate(tab.id)}
+              className={`flex items-center gap-1.5 py-1.5 pl-3 pr-1 text-xs ${selected ? "text-text" : "text-muted"}`}
+            >
+              <KindIcon kind={tab.target.kind} />
+              <span className="max-w-48 truncate">{name}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Close ${name}`}
+              title="Close (Ctrl+W)"
+              onClick={() => onClose(tab.id)}
+              className={`mr-1 rounded px-1 text-muted hover:bg-white/10 hover:text-text ${selected ? "" : "opacity-0 group-hover:opacity-100"}`}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -42,11 +42,13 @@ export function Dialog({
   children,
   onClose,
   labelledBy = "dialog-title",
+  wide = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   labelledBy?: string;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -64,7 +66,7 @@ export function Dialog({
       onMouseDown={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-panel p-0 text-text shadow-2xl backdrop:bg-black/60"
+      className={`m-auto ${wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(28rem,calc(100vw-2rem))]"} rounded-lg border border-border bg-panel p-0 text-text shadow-2xl backdrop:bg-black/60`}
     >
       <div className="p-5">
         <h2 id={labelledBy} className="text-base font-semibold">
