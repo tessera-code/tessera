@@ -1,0 +1,19 @@
+{
+  "name": "@tessera/integration-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The adapter contract suite, run against each database adapter (real databases run in Docker via Testcontainers).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:integration": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/adapter-memory": "workspace:*",
+    "@tessera/core": "workspace:*"
+  },
+  "devDependencies": {
+    "testcontainers": "^12.2.2"
+  }
+}

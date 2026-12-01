@@ -1,0 +1,285 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type {
+  AdapterFactory,
+  ConnectionConfig,
+  DatabaseAdapter,
+  DataRecord,
+  ErrorCode,
+  Filter,
+  ObjectRef,
+  ReadOptions,
+} from "@tessera/core";
+import { CONTRACT_ROWS, NEW_ROW } from "./dataset.js";
+
+/** What an adapter's setup file provides to run the contract against it. */
+export interface ContractFixture {
+  factory: AdapterFactory;
+  /** Settings that connect to the test database. */
+  config: ConnectionConfig;
+  secret?: string;
+  /** The contract table, e.g. `{ path: ["tessera", "public", "tessera_contract"], kind: "table" }`. */
+  target: ObjectRef;
+  /** (Re)creates the contract table holding exactly CONTRACT_ROWS. Runs before every test, on a connected adapter. */
+  reset(adapter: DatabaseAdapter): Promise<void>;
+  queries: {
+    /** Returns every row of the contract table. */
+    selectAll: string;
+    /** Fails with `query-failed` (e.g. a syntax error). */
+    invalid: string;
+    /** Runs for at least 5 seconds unless cancelled. */
+    slow: string;
+  };
+  /** A password the server must reject with `auth-failed`. Omit if the engine has no authentication. */
+  wrongSecret?: string;
+  /** Settings pointing at a port nothing listens on; connecting must fail with `unreachable`. */
+  unreachableConfig?: ConnectionConfig;
+  /** Stops containers etc. after the suite. */
+  teardown?(): Promise<void>;
+}
+
+export interface ContractOptions {
+  /** Skip the whole suite, e.g. when Docker isn't available locally. */
+  skip?: boolean;
+}
+
+/**
+ * Registers the shared contract tests for one adapter. Every adapter must
+ * pass all of them, so the UI can treat every engine the same way.
+ */
+export function defineAdapterContract(
+  name: string,
+  setup: () => Promise<ContractFixture>,
+  { skip = false }: ContractOptions = {},
+): void {
+  describe.skipIf(skip)(`${name} adapter contract`, () => {
+    let fixture: ContractFixture;
+    let adapter: DatabaseAdapter;
+
+    beforeAll(async () => {
+      fixture = await setup();
+    });
+    afterAll(async () => {
+      await fixture?.teardown?.();
+    });
+    beforeEach(async () => {
+      adapter = fixture.factory.create();
+      await adapter.connect(fixture.config, fixture.secret);
+      await fixture.reset(adapter);
+    });
+    afterEach(async () => {
+      await adapter.disconnect();
+    });
+
+    const target = () => fixture.target;
+    const readAll = (options: Omit<ReadOptions, "limit"> = {}) => readAllPages(adapter, target(), options);
+    const idsMatching = async (...filters: Filter[]) => (await readAll({ filters })).map((r) => r["id"]).sort(byNumber);
+
+    describe("factory and connection", () => {
+      it("declares the engine and capabilities it implements", () => {
+        expect(fixture.factory.engine).toBe(fixture.config.engine);
+        expect(adapter.engine).toBe(fixture.factory.engine);
+        expect(adapter.capabilities).toEqual(fixture.factory.capabilities);
+      });
+
+      it("pings while connected", async () => {
+        await expect(adapter.ping()).resolves.toBeUndefined();
+      });
+
+      it("fails with not-connected after disconnecting, and disconnecting twice is harmless", async () => {
+        await adapter.disconnect();
+        await expectCode(adapter.ping(), "not-connected");
+        await expect(adapter.disconnect()).resolves.toBeUndefined();
+      });
+
+      it("rejects a wrong password with auth-failed", async (ctx) => {
+        if (fixture.wrongSecret === undefined) return ctx.skip();
+        const other = fixture.factory.create();
+        await expectCode(other.connect(fixture.config, fixture.wrongSecret), "auth-failed");
+        await other.disconnect();
+      });
+
+      it("reports a server that isn't there as unreachable", async (ctx) => {
+        if (!fixture.unreachableConfig) return ctx.skip();
+        const other = fixture.factory.create();
+        await expectCode(other.connect(fixture.unreachableConfig, fixture.secret), "unreachable");
+        await other.disconnect();
+      });
+    });
+
+    describe("browsing", () => {
+      it("lists namespaces level by level down to the contract table", async () => {
+        let parent: ObjectRef | undefined;
+        for (let depth = 1; depth <= target().path.length; depth++) {
+          const children = await adapter.listNamespaces(parent);
+          for (const child of children) {
+            expect(child.path).toHaveLength(depth);
+            expect(child.path.slice(0, -1)).toEqual(parent?.path ?? []);
+          }
+          const wanted = target().path.slice(0, depth);
+          const found = children.find((c) => equalPaths(c.path, wanted));
+          expect(found, `expected ${wanted.join(".")} among ${children.map((c) => c.path.join(".")).join(", ")}`).toBeDefined();
+          if (depth < target().path.length) expect(found!.hasChildren).toBe(true);
+          else expect(found!.kind).toBe(target().kind);
+          parent = found;
+        }
+      });
+
+      it("describes the contract table's fields and key", async () => {
+        const info = await adapter.describe(target());
+        expect(info.ref).toEqual(target());
+        expect(info.keyFields).toEqual(["id"]);
+        const fields = Object.fromEntries(info.fields.map((f) => [f.name, f]));
+        expect(Object.keys(fields)).toEqual(expect.arrayContaining(["id", "name", "score"]));
+        expect(fields["id"]).toMatchObject({ isPrimaryKey: true, nullable: false });
+        expect(fields["name"]).toMatchObject({ isPrimaryKey: false, nullable: false });
+        expect(fields["score"]).toMatchObject({ isPrimaryKey: false, nullable: true });
+        if (info.approximateCount !== undefined) expect(info.approximateCount).toBeGreaterThanOrEqual(0);
+      });
+
+      it("reports a missing table as not-found", async () => {
+        const missing: ObjectRef = { ...target(), path: [...target().path.slice(0, -1), "tessera_missing_table"] };
+        await expectCode(adapter.describe(missing), "not-found");
+      });
+    });
+
+    describe("reading", () => {
+      it("returns every row across pages, without duplicates", async () => {
+        const pages: number[] = [];
+        let cursor: string | undefined;
+        const ids: unknown[] = [];
+        do {
+          const page = await adapter.read(target(), cursor === undefined ? { limit: 50 } : { limit: 50, cursor });
+          expect(page.records.length).toBeLessThanOrEqual(50);
+          pages.push(page.records.length);
+          ids.push(...page.records.map((r) => r["id"]));
+          cursor = page.nextCursor;
+        } while (cursor !== undefined);
+        expect(pages.length).toBeGreaterThanOrEqual(3);
+        expect(ids.sort(byNumber)).toEqual(CONTRACT_ROWS.map((r) => r.id));
+      });
+
+      it("returns values exactly as stored, as plain JSON-compatible data", async () => {
+        const records = await readAll({ sort: [{ field: "id", direction: "asc" }] });
+        expect(records.map(({ id, name, score }) => ({ id, name, score }))).toEqual(CONTRACT_ROWS);
+        expect(JSON.parse(JSON.stringify(records))).toEqual(records);
+      });
+
+      it("returns field info with each page", async () => {
+        const page = await adapter.read(target(), { limit: 1 });
+        expect(page.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "score"]));
+      });
+
+      it("sorts, including across pages", async () => {
+        const desc = await adapter.read(target(), { limit: 5, sort: [{ field: "id", direction: "desc" }] });
+        expect(desc.records.map((r) => r["id"])).toEqual([120, 119, 118, 117, 116]);
+        const byName = await adapter.read(target(), { limit: 3, sort: [{ field: "name", direction: "asc" }] });
+        expect(byName.records.map((r) => r["name"])).toEqual(["name-001", "name-002", "name-003"]);
+        const all = await readAll({ sort: [{ field: "id", direction: "asc" }] });
+        expect(all.map((r) => r["id"])).toEqual(CONTRACT_ROWS.map((r) => r.id));
+      });
+
+      it("filters with every operator", async () => {
+        const expected = (keep: (r: (typeof CONTRACT_ROWS)[number]) => boolean) => CONTRACT_ROWS.filter(keep).map((r) => r.id);
+        expect(await idsMatching({ field: "id", op: "eq", value: 7 })).toEqual([7]);
+        expect(await idsMatching({ field: "id", op: "neq", value: 7 })).toEqual(expected((r) => r.id !== 7));
+        expect(await idsMatching({ field: "id", op: "lt", value: 4 })).toEqual([1, 2, 3]);
+        expect(await idsMatching({ field: "id", op: "lte", value: 3 })).toEqual([1, 2, 3]);
+        expect(await idsMatching({ field: "id", op: "gt", value: 117 })).toEqual([118, 119, 120]);
+        expect(await idsMatching({ field: "id", op: "gte", value: 118 })).toEqual([118, 119, 120]);
+        expect(await idsMatching({ field: "name", op: "contains", value: "NAME-01" })).toEqual(expected((r) => r.name.startsWith("name-01")));
+        expect(await idsMatching({ field: "score", op: "isNull" })).toEqual(expected((r) => r.score === null));
+        expect(await idsMatching({ field: "score", op: "notNull" })).toEqual(expected((r) => r.score !== null));
+        expect(await idsMatching({ field: "score", op: "gt", value: 99 })).toEqual(expected((r) => r.score !== null && r.score > 99));
+      });
+
+      it("combines filters with AND", async () => {
+        expect(await idsMatching({ field: "id", op: "gt", value: 100 }, { field: "score", op: "isNull" })).toEqual([110, 120]);
+      });
+
+      it("rejects a filter on an unknown field as invalid-input", async () => {
+        await expectCode(adapter.read(target(), { limit: 5, filters: [{ field: "no_such_field", op: "eq", value: 1 }] }), "invalid-input");
+      });
+
+      it("stops a read whose signal is already aborted", async () => {
+        const controller = new AbortController();
+        controller.abort();
+        await expectCode(adapter.read(target(), { limit: 5 }, { signal: controller.signal }), "cancelled");
+      });
+    });
+
+    describe("writing", () => {
+      it("inserts a record", async () => {
+        expect(await adapter.insert(target(), [{ ...NEW_ROW }])).toEqual({ affected: 1 });
+        const [row] = await readAll({ filters: [{ field: "id", op: "eq", value: NEW_ROW.id }] });
+        expect(row).toMatchObject(NEW_ROW);
+      });
+
+      it("rejects a duplicate key with constraint-violation and changes nothing", async () => {
+        await expectCode(adapter.insert(target(), [{ id: 1, name: "dup", score: 1.5 }]), "constraint-violation");
+        expect(await readAll()).toHaveLength(CONTRACT_ROWS.length);
+      });
+
+      it("updates a record by key, including setting null", async () => {
+        expect(await adapter.update(target(), { id: 5 }, { name: "renamed", score: null })).toEqual({ affected: 1 });
+        const [row] = await readAll({ filters: [{ field: "id", op: "eq", value: 5 }] });
+        expect(row).toMatchObject({ id: 5, name: "renamed", score: null });
+      });
+
+      it("updates nothing when the key doesn't exist", async () => {
+        expect(await adapter.update(target(), { id: 9999 }, { name: "ghost" })).toEqual({ affected: 0 });
+      });
+
+      it("deletes records by key and counts only the ones that existed", async () => {
+        expect(await adapter.delete(target(), [{ id: 1 }, { id: 2 }, { id: 9999 }])).toEqual({ affected: 2 });
+        expect(await idsMatching({ field: "id", op: "lte", value: 3 })).toEqual([3]);
+      });
+    });
+
+    describe("queries", () => {
+      it("runs a query and returns its rows and fields", async () => {
+        const result = await adapter.runQuery(fixture.queries.selectAll);
+        expect(result.durationMs).toBeGreaterThanOrEqual(0);
+        const rows = result.results.find((r) => r.records.length > 0);
+        expect(rows?.records).toHaveLength(CONTRACT_ROWS.length);
+        expect(rows?.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "score"]));
+      });
+
+      it("reports a bad query as query-failed", async () => {
+        await expectCode(adapter.runQuery(fixture.queries.invalid), "query-failed");
+      });
+
+      it("cancels a running query, and the connection keeps working", async () => {
+        const controller = new AbortController();
+        const started = performance.now();
+        const running = adapter.runQuery(fixture.queries.slow, { signal: controller.signal });
+        setTimeout(() => controller.abort(), 300);
+        await expectCode(running, "cancelled");
+        expect(performance.now() - started).toBeLessThan(4000);
+        await expect(adapter.ping()).resolves.toBeUndefined();
+      });
+    });
+  });
+}
+
+async function readAllPages(adapter: DatabaseAdapter, target: ObjectRef, options: Omit<ReadOptions, "limit">): Promise<DataRecord[]> {
+  const records: DataRecord[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await adapter.read(target, cursor === undefined ? { ...options, limit: 50 } : { ...options, limit: 50, cursor });
+    records.push(...page.records);
+    cursor = page.nextCursor;
+  } while (cursor !== undefined);
+  return records;
+}
+
+async function expectCode(promise: Promise<unknown>, code: ErrorCode): Promise<void> {
+  await expect(promise).rejects.toMatchObject({ name: expect.any(String), code });
+}
+
+function equalPaths(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((part, i) => part === b[i]);
+}
+
+function byNumber(a: unknown, b: unknown): number {
+  return Number(a) - Number(b);
+}

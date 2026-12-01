@@ -1,0 +1,57 @@
+# Integration tests
+
+The **adapter contract**: one set of tests every database adapter must pass, run against a
+real database. It makes sure every engine behaves the same way for the UI: paging, sorting,
+filters, writes, error codes and cancelling.
+
+## Running them
+
+```sh
+pnpm test:integration
+```
+
+Adapters for real databases start them in Docker with
+[Testcontainers](https://node.testcontainers.org/), so you need Docker Desktop (or Podman)
+running. Without it, those suites are skipped locally with a warning; on CI they must run,
+and a missing Docker fails the job.
+
+To run a single adapter's suite:
+
+```sh
+pnpm --filter @tessera/integration-tests test:integration adapters/postgres
+```
+
+## Adding an adapter
+
+Add `adapters/<engine>.test.ts` that calls `defineAdapterContract` with a fixture:
+
+```ts
+import { GenericContainer } from "testcontainers";
+import postgres from "@tessera/adapter-postgres";
+import { dockerAvailable } from "../src/containers.js";
+import { defineAdapterContract } from "../src/contract.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE } from "../src/dataset.js";
+
+const docker = await dockerAvailable();
+
+defineAdapterContract("postgres", async () => {
+  const container = await new GenericContainer("postgres:17-alpine") /* ... */.start();
+  return {
+    factory: postgres,
+    config: { /* host and port from the container */ },
+    secret: "test",
+    wrongSecret: "wrong",
+    unreachableConfig: { /* same, but a port nothing listens on */ },
+    target: { path: ["tessera", "public", CONTRACT_TABLE], kind: "table" },
+    reset: async (adapter) => { /* drop, create and fill CONTRACT_TABLE with CONTRACT_ROWS */ },
+    queries: { selectAll: "...", invalid: "...", slow: "SELECT pg_sleep(10)" },
+    teardown: () => container.stop(),
+  };
+}, { skip: !docker });
+```
+
+The contract table's shape and rows are defined in [`src/dataset.ts`](src/dataset.ts); create
+it with the engine's natural types. [`adapters/memory.test.ts`](adapters/memory.test.ts) is a
+complete example that needs no container.
+
+Add the adapter package to this package's `dependencies`.

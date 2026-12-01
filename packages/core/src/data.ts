@@ -27,12 +27,20 @@ export interface ObjectInfo {
   approximateCount?: number;
 }
 
-/** One row, document or value. Values are JSON-compatible after the adapter converts them. */
+/**
+ * One row, document or value. Values are JSON-compatible after the adapter
+ * converts them: no Date, Buffer or BigInt. Integers and floats that fit in a
+ * double come back as numbers.
+ */
 export type DataRecord = Record<string, unknown>;
 
 /** Identifies one record: primary-key values by field name. */
 export type RecordKey = Record<string, unknown>;
 
+/**
+ * `contains` is a case-insensitive substring match on every engine.
+ * `isNull` / `notNull` ignore `value`.
+ */
 export interface Filter {
   field: string;
   op: "eq" | "neq" | "lt" | "lte" | "gt" | "gte" | "contains" | "isNull" | "notNull";

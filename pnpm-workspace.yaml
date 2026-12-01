@@ -2,7 +2,12 @@ packages:
   - apps/*
   - packages/*
   - packages/adapters/*
+  - tests/integration
 allowBuilds:
   electron: true
   electron-winstaller: false
+  # Optional native speed-ups / version checks pulled in by testcontainers; not needed.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
   esbuild: true
