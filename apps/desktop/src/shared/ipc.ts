@@ -1,10 +1,28 @@
-import type { ConnectionConfig, EngineId } from "@tessera/core";
+import type {
+  AdapterCapabilities,
+  ConnectionConfig,
+  DataRecord,
+  EngineId,
+  ErrorCode,
+  Namespace,
+  ObjectInfo,
+  ObjectRef,
+  Page,
+  ReadOptions,
+  RecordKey,
+  ResultSet,
+  WriteResult,
+} from "@tessera/core";
 
 /**
  * The typed contract between the renderer (UI) and the main process.
  * The renderer can only call what is listed here: preload exposes exactly
  * these functions as `window.tessera`, and main registers one handler each.
  * Main validates every argument; nothing from the renderer is trusted.
+ *
+ * Over IPC each call resolves to an `IpcResult` (see `TesseraBridge`), because
+ * Electron drops custom error fields such as `code`. The renderer wraps the
+ * bridge back into this throwing API with `unwrapBridge` (ipc-client.ts).
  */
 export interface TesseraApi {
   app: {
@@ -14,7 +32,28 @@ export interface TesseraApi {
     list(): Promise<ConnectionList>;
     create(input: ConnectionInput): Promise<ConnectionSummary>;
     update(id: string, patch: ConnectionPatch): Promise<ConnectionSummary>;
+    /** Also closes the connection's session if it is open. */
     delete(id: string): Promise<void>;
+  };
+  db: {
+    /** Engines this build supports. */
+    engines(): Promise<EngineInfo[]>;
+    /** Connects, pings and disconnects without saving anything. */
+    testConnection(input: ConnectionTestInput): Promise<ConnectionTestResult>;
+    /** Connects a saved connection. Opening one that is already open returns its session. */
+    open(connectionId: string): Promise<SessionInfo>;
+    close(connectionId: string): Promise<void>;
+    ping(connectionId: string): Promise<void>;
+    listNamespaces(connectionId: string, parent?: ObjectRef): Promise<Namespace[]>;
+    describe(connectionId: string, target: ObjectRef): Promise<ObjectInfo>;
+    /** Pass a fresh `requestId` (a UUID) to be able to `cancel` the call. */
+    read(connectionId: string, target: ObjectRef, options: ReadOptions, requestId?: string): Promise<Page>;
+    insert(connectionId: string, target: ObjectRef, records: DataRecord[]): Promise<WriteResult>;
+    update(connectionId: string, target: ObjectRef, key: RecordKey, changes: DataRecord): Promise<WriteResult>;
+    delete(connectionId: string, target: ObjectRef, keys: RecordKey[]): Promise<WriteResult>;
+    runQuery(connectionId: string, text: string, requestId?: string): Promise<ResultSet>;
+    /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
+    cancel(requestId: string): Promise<void>;
   };
 }
 
@@ -64,6 +103,53 @@ export interface ConnectionPatch {
   password?: string | null;
 }
 
+export interface EngineInfo {
+  engine: EngineId;
+  displayName: string;
+  capabilities: AdapterCapabilities;
+}
+
+/**
+ * Settings to test before (or without) saving. When editing a saved
+ * connection, pass its `connectionId` and leave `password` out to test with
+ * the stored password.
+ */
+export interface ConnectionTestInput {
+  connectionId?: string;
+  engine: EngineId;
+  options: Record<string, string | number | boolean>;
+  password?: string;
+}
+
+export interface ConnectionTestResult {
+  durationMs: number;
+}
+
+export interface SessionInfo {
+  connectionId: string;
+  engine: EngineId;
+  capabilities: AdapterCapabilities;
+  readOnly: boolean;
+}
+
+/** An error as it crosses IPC. */
+export interface IpcError {
+  code: ErrorCode;
+  message: string;
+  detail?: string;
+}
+
+export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: IpcError };
+
+type Bridged<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => Promise<infer R>
+    ? (...args: A) => Promise<IpcResult<R>>
+    : Bridged<T[K]>;
+};
+
+/** What preload exposes as `window.tessera`: the API with every result wrapped in `IpcResult`. */
+export type TesseraBridge = Bridged<TesseraApi>;
+
 /** IPC channel names, kept in one place so main and preload can't drift apart. */
 export const IpcChannel = {
   appGetInfo: "app:get-info",
@@ -71,4 +157,17 @@ export const IpcChannel = {
   connectionsCreate: "connections:create",
   connectionsUpdate: "connections:update",
   connectionsDelete: "connections:delete",
+  dbEngines: "db:engines",
+  dbTestConnection: "db:test-connection",
+  dbOpen: "db:open",
+  dbClose: "db:close",
+  dbPing: "db:ping",
+  dbListNamespaces: "db:list-namespaces",
+  dbDescribe: "db:describe",
+  dbRead: "db:read",
+  dbInsert: "db:insert",
+  dbUpdate: "db:update",
+  dbDelete: "db:delete",
+  dbRunQuery: "db:run-query",
+  dbCancel: "db:cancel",
 } as const;

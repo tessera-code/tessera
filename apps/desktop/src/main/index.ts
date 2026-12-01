@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, shell } from "electron";
+import { createRegistry } from "./adapters/registry";
 import { ConnectionService } from "./connections/connection-service";
 import { registerIpc } from "./ipc";
+import { SessionManager } from "./sessions/session-manager";
 import { electronCipher } from "./storage/electron-cipher";
 import { SecretStore } from "./storage/secret-store";
 import { SettingsStore } from "./storage/settings-store";
@@ -53,6 +55,26 @@ async function openStores(): Promise<ConnectionService> {
   return connections;
 }
 
+/**
+ * Disconnects every database before quitting, so servers don't keep
+ * half-open connections. Gives up after a few seconds so quitting never hangs.
+ */
+function closeSessionsOnQuit(sessions: SessionManager): void {
+  let closing = false;
+  let closed = false;
+  app.on("before-quit", (event) => {
+    if (closed) return;
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    const giveUp = new Promise((resolve) => setTimeout(resolve, 5000));
+    void Promise.race([sessions.closeAll(), giveUp]).finally(() => {
+      closed = true;
+      app.quit();
+    });
+  });
+}
+
 void app.whenReady().then(async () => {
   let connections: ConnectionService;
   try {
@@ -66,7 +88,10 @@ void app.whenReady().then(async () => {
     return;
   }
 
-  registerIpc(connections);
+  const registry = createRegistry({ dev: !app.isPackaged });
+  const sessions = new SessionManager({ registry, connections });
+  registerIpc({ connections, sessions, registry });
+  closeSessionsOnQuit(sessions);
   createWindow();
   initAutoUpdates();
 

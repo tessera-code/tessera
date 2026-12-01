@@ -1,3 +1,4 @@
+import { TesseraError } from "@tessera/core";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -14,9 +15,10 @@ export interface Cipher {
 }
 
 /** Thrown when a password is given but the OS offers no secure storage. */
-export class SecretStorageUnavailableError extends Error {
+export class SecretStorageUnavailableError extends TesseraError {
   constructor() {
     super(
+      "secrets-unavailable",
       "Passwords can't be saved on this computer because no secure system keychain is available. " +
         "Leave the password empty; Tessera will ask for it when connecting.",
     );

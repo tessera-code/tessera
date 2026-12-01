@@ -9,6 +9,8 @@ export const ENGINE_IDS = [
   "redis",
   "cassandra",
   "dynamodb",
+  // In-memory fake used for development and tests; only registered in dev builds.
+  "memory",
 ] as const;
 
 export type EngineId = (typeof ENGINE_IDS)[number];

@@ -1,0 +1,19 @@
+{
+  "name": "@tessera/adapter-memory",
+  "version": "0.0.0",
+  "private": true,
+  "description": "In-memory fake database for development and tests. Also the reference example of an adapter package.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/core": "workspace:*"
+  }
+}

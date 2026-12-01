@@ -190,6 +190,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@tessera/adapter-memory':
+        specifier: workspace:*
+        version: link:../../packages/adapters/memory
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -233,6 +236,12 @@ importers:
       vite:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)
+
+  packages/adapters/memory:
+    dependencies:
+      '@tessera/core':
+        specifier: workspace:*
+        version: link:../../core
 
   packages/core: {}
 

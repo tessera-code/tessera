@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { ConnectionConfig } from "@tessera/core";
+import { TesseraError, type ConnectionConfig } from "@tessera/core";
 import type { ConnectionList, ConnectionSummary } from "../../shared/ipc";
 import type { SecretStore } from "../storage/secret-store";
 import type { SettingsStore } from "../storage/settings-store";
 import { colorSchema, connectionNameSchema, connectionOptionsSchema, engineSchema, type StoredConnection } from "../storage/schema";
+import { InvalidInputError, parse } from "../validation";
 
-const passwordSchema = z.string().max(10_000);
+export const passwordSchema = z.string().max(10_000);
 
 const connectionInputSchema = z.strictObject({
   name: connectionNameSchema,
@@ -26,27 +27,16 @@ const connectionPatchSchema = z.strictObject({
   password: passwordSchema.nullable().optional(),
 });
 
-const idSchema = z.uuid();
+export const connectionIdSchema = z.uuid();
+const idSchema = connectionIdSchema;
 
-/** Input from the UI failed validation. The message is meant for the user. */
-export class InvalidInputError extends Error {
-  constructor(error: z.ZodError) {
-    super(z.prettifyError(error));
-    this.name = "InvalidInputError";
-  }
-}
+export { InvalidInputError };
 
-export class ConnectionNotFoundError extends Error {
+export class ConnectionNotFoundError extends TesseraError {
   constructor() {
-    super("That connection no longer exists.");
+    super("not-found", "That connection no longer exists.");
     this.name = "ConnectionNotFoundError";
   }
-}
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new InvalidInputError(result.error);
-  return result.data;
 }
 
 const secretRefFor = (id: string): string => `connection:${id}`;
