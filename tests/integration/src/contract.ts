@@ -279,6 +279,29 @@ export function defineAdapterContract(
         const [row4] = await readAll({ filters: [{ field: "id", op: "eq", value: 4 }] });
         expect(row4?.["name"]).toBe("name-004");
       });
+
+      it("rolls back when an update or delete matches no row", async (ctx) => {
+        if (!adapter.applyChanges) return ctx.skip();
+        await expectCode(
+          adapter.applyChanges(target(), { deletes: [{ id: 6 }], updates: [{ key: { id: 99_999 }, changes: { name: "ghost" } }] }),
+          "not-found",
+        );
+        expect(await idsMatching({ field: "id", op: "eq", value: 6 })).toEqual([6]);
+      });
+
+      it("previews changes without applying them", async (ctx) => {
+        if (!adapter.previewChanges) return ctx.skip();
+        const preview = await adapter.previewChanges(target(), {
+          deletes: [{ id: 7 }],
+          updates: [{ key: { id: 8 }, changes: { name: "it's previewed" } }],
+          inserts: [{ ...NEW_ROW }],
+        });
+        expect(preview.length).toBeGreaterThanOrEqual(3);
+        // How values are quoted depends on the engine; the value must be there.
+        expect(preview.join("\n")).toMatch(/it.{1,2}s previewed/);
+        expect(await idsMatching({ field: "id", op: "eq", value: 7 })).toEqual([7]);
+        expect(await idsMatching({ field: "id", op: "eq", value: NEW_ROW.id })).toEqual([]);
+      });
     });
 
     describe("queries", () => {

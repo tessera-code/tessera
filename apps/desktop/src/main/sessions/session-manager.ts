@@ -2,6 +2,7 @@ import {
   CancelledError,
   ReadOnlyConnectionError,
   TesseraError,
+  type ChangeSet,
   type ConnectionConfig,
   type DatabaseAdapter,
   type DataRecord,
@@ -14,9 +15,9 @@ import {
   type ResultSet,
   type WriteResult,
 } from "@tessera/core";
-import type { ConnectionTestResult, SessionInfo } from "../../shared/ipc";
+import type { ApplyChangesResult, ChangeFailure, ConnectionTestResult, SessionInfo } from "../../shared/ipc";
 import type { AdapterRegistry } from "../adapters/registry";
-import { normalizeError } from "../errors";
+import { normalizeError, toIpcError } from "../errors";
 
 /** Where the session manager gets saved connections (the ConnectionService in the app). */
 export interface ConnectionLookup {
@@ -119,6 +120,39 @@ export class SessionManager {
 
   delete(connectionId: string, target: ObjectRef, keys: RecordKey[]): Promise<WriteResult> {
     return this.call(connectionId, (a) => a.delete(target, keys), { write: true });
+  }
+
+  previewChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<string[] | null> {
+    return this.call(connectionId, async (a) => (a.previewChanges ? a.previewChanges(target, changes) : null));
+  }
+
+  /**
+   * Applies staged edits: in one transaction when the adapter supports it,
+   * otherwise change by change, collecting the ones that fail.
+   */
+  applyChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<ApplyChangesResult> {
+    return this.call(
+      connectionId,
+      async (a) => {
+        if (a.applyChanges) return { ...(await a.applyChanges(target, changes)), transactional: true, failures: [] };
+        const config = this.sessions.get(connectionId)!.config;
+        const result: ApplyChangesResult = { deleted: 0, updated: 0, inserted: 0, transactional: false, failures: [] };
+        const attempt = async (kind: ChangeFailure["kind"], index: number, run: () => Promise<number>) => {
+          try {
+            const affected = await run();
+            if (affected === 0 && kind !== "insert") throw new TesseraError("not-found", "The row no longer exists. Reload and try again.");
+            result[kind === "delete" ? "deleted" : kind === "update" ? "updated" : "inserted"] += affected;
+          } catch (err) {
+            result.failures.push({ kind, index, error: toIpcError(normalizeError(err, config)) });
+          }
+        };
+        for (const [i, key] of (changes.deletes ?? []).entries()) await attempt("delete", i, async () => (await a.delete(target, [key])).affected);
+        for (const [i, u] of (changes.updates ?? []).entries()) await attempt("update", i, async () => (await a.update(target, u.key, u.changes)).affected);
+        for (const [i, r] of (changes.inserts ?? []).entries()) await attempt("insert", i, async () => (await a.insert(target, [r])).affected);
+        return result;
+      },
+      { write: true },
+    );
   }
 
   // Read-only enforcement for queries (which can write) comes with the safety work in #12.

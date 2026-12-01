@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ObjectRef, ReadOptions } from "@tessera/core";
+import type { ChangeSet, ObjectRef, ReadOptions } from "@tessera/core";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
 import { connectionOptionsSchema, engineSchema } from "./storage/schema";
 
@@ -36,6 +36,14 @@ export const dataRecordSchema = recordSchema;
 export const recordKeySchema = recordSchema.refine((key) => Object.keys(key).length > 0, "A record key can't be empty.");
 export const recordsSchema = z.array(recordSchema).min(1).max(10_000);
 export const recordKeysSchema = z.array(recordKeySchema).min(1).max(10_000);
+
+export const changeSetSchema = z
+  .strictObject({
+    deletes: z.array(recordKeySchema).max(10_000).optional(),
+    updates: z.array(z.strictObject({ key: recordKeySchema, changes: recordSchema })).max(10_000).optional(),
+    inserts: z.array(recordSchema).max(10_000).optional(),
+  })
+  .refine((c) => (c.deletes?.length ?? 0) + (c.updates?.length ?? 0) + (c.inserts?.length ?? 0) > 0, "There are no changes to apply.") satisfies z.ZodType<ChangeSet>;
 
 export const queryTextSchema = z.string().min(1, "The query is empty.").max(1_000_000);
 

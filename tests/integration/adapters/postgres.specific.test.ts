@@ -172,4 +172,22 @@ describe.skipIf(!available)("postgres adapter specifics", () => {
     await expect(adapter.insert(ref, [{ id: "not a number", name: "x" }])).rejects.toMatchObject({ code: "invalid-input" });
     await expect(adapter.insert(ref, [{ id: 1 }])).rejects.toMatchObject({ code: "constraint-violation", message: '"name" can\'t be empty.' });
   });
+
+  it("applies staged edits to JSON columns and names the change that failed", async () => {
+    await adapter.runQuery("CREATE TABLE tessera_specific.e (id int PRIMARY KEY, doc jsonb, name text UNIQUE)");
+    await adapter.runQuery("INSERT INTO tessera_specific.e VALUES (1, '{}', 'a'), (2, NULL, 'b')");
+    const ref = table("e", "tessera_specific");
+    expect(
+      await adapter.applyChanges(ref, { updates: [{ key: { id: 1 }, changes: { doc: ["x", { y: 1 }] } }], inserts: [{ id: 3, doc: { z: [1, 2] } }] }),
+    ).toEqual({ deleted: 0, updated: 1, inserted: 1 });
+    const rows = (await adapter.read(ref, { limit: 10 })).records;
+    expect(rows.map((r) => r["doc"])).toEqual([["x", { y: 1 }], null, { z: [1, 2] }]);
+
+    await expect(adapter.applyChanges(ref, { updates: [{ key: { id: 2 }, changes: { name: "a" } }] })).rejects.toMatchObject({
+      code: "constraint-violation",
+      message: "Couldn't update the row with id = 2: A row with this key already exists.",
+    });
+    const preview = await adapter.previewChanges(ref, { updates: [{ key: { id: 2 }, changes: { doc: { q: "it's" } } }] });
+    expect(preview).toEqual(["BEGIN;", `UPDATE "tessera_specific"."e" SET "doc" = '{"q":"it''s"}' WHERE "id" = 2;`, "COMMIT;"]);
+  });
 });

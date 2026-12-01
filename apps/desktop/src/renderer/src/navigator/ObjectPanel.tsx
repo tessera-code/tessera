@@ -38,12 +38,18 @@ export function ObjectPanel({
   tab,
   onTab,
   onNotice,
+  readOnly,
+  transactional,
+  onDirtyChange,
 }: {
   connectionId: string;
   target: ObjectRef;
   tab: ObjectTab;
   onTab: (tab: ObjectTab) => void;
   onNotice: (text: string) => void;
+  readOnly: boolean;
+  transactional: boolean;
+  onDirtyChange?: (changes: number) => void;
 }) {
   const key = JSON.stringify(target.path);
   const [info, reloadInfo] = useLoad<ObjectInfo>(() => api.db.describe(connectionId, plainRef(target)), [connectionId, key]);
@@ -82,7 +88,15 @@ export function ObjectPanel({
       </header>
       {/* Both stay mounted, so switching views keeps the loaded rows and scroll position. */}
       <div role="tabpanel" hidden={tab !== "data"} className="flex min-h-0 flex-1 flex-col">
-        <DataGrid connectionId={connectionId} target={target} onNotice={onNotice} />
+        <DataGrid
+          connectionId={connectionId}
+          target={target}
+          info={info.state === "ok" ? info.value : undefined}
+          readOnly={readOnly}
+          transactional={transactional}
+          onNotice={onNotice}
+          onDirtyChange={onDirtyChange}
+        />
       </div>
       <div role="tabpanel" hidden={tab !== "structure"} className="min-h-0 flex-1 overflow-auto">
         <Structure info={info} />
