@@ -1,0 +1,57 @@
+import type { ConnectionConfig, EngineId } from "./connection.js";
+import type {
+  DataRecord,
+  Namespace,
+  ObjectInfo,
+  ObjectRef,
+  Page,
+  ReadOptions,
+  RecordKey,
+  ResultSet,
+  WriteResult,
+} from "./data.js";
+
+/** What an engine supports. The UI reads this to pick its views and enable actions. */
+export interface AdapterCapabilities {
+  model: "relational" | "document" | "key-value" | "wide-column";
+  queryLanguage: "sql" | "mongo" | "redis" | "cql" | "partiql";
+  transactions: boolean;
+  schemas: boolean;
+}
+
+/**
+ * The contract every database adapter implements. The UI and core only ever
+ * talk to databases through it, so adding an engine means adding one adapter
+ * package (packages/adapters/<engine>) and nothing else.
+ *
+ * Adapters run in Electron's main process, never in the renderer.
+ */
+export interface DatabaseAdapter {
+  readonly engine: EngineId;
+  readonly capabilities: AdapterCapabilities;
+
+  /** `secret` is the password read from the OS keychain, if the connection has one. */
+  connect(config: ConnectionConfig, secret?: string): Promise<void>;
+  disconnect(): Promise<void>;
+  /** A cheap round trip, used by "Test connection" and to detect dropped connections. */
+  ping(): Promise<void>;
+
+  /** Children of `parent`, or the top level when it is omitted. */
+  listNamespaces(parent?: ObjectRef): Promise<Namespace[]>;
+  describe(target: ObjectRef): Promise<ObjectInfo>;
+
+  read(target: ObjectRef, options: ReadOptions): Promise<Page>;
+  insert(target: ObjectRef, records: DataRecord[]): Promise<WriteResult>;
+  update(target: ObjectRef, key: RecordKey, changes: DataRecord): Promise<WriteResult>;
+  delete(target: ObjectRef, keys: RecordKey[]): Promise<WriteResult>;
+
+  /** Runs text in the engine's own query language (SQL, a Mongo shell command, a Redis command, …). */
+  runQuery(text: string): Promise<ResultSet>;
+}
+
+/** Creates an unconnected adapter. Each adapter package default-exports one of these. */
+export interface AdapterFactory {
+  engine: EngineId;
+  displayName: string;
+  create(): DatabaseAdapter;
+}

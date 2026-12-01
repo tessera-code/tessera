@@ -1,0 +1,66 @@
+/** A database, schema, collection, keyspace or table: anything the navigator tree shows. */
+export interface ObjectRef {
+  /** Path from the root, e.g. ["appdb", "public", "users"] or ["shop", "orders"]. */
+  path: string[];
+  kind: "database" | "schema" | "table" | "view" | "collection" | "keyspace" | "keyPattern";
+}
+
+export interface Namespace extends ObjectRef {
+  /** True when the navigator can expand this node to list its children. */
+  hasChildren: boolean;
+}
+
+export interface FieldInfo {
+  name: string;
+  /** The engine's own type name (e.g. "varchar(255)", "ObjectId", "string"). */
+  type: string;
+  nullable: boolean;
+  isPrimaryKey: boolean;
+}
+
+export interface ObjectInfo {
+  ref: ObjectRef;
+  /** Known columns. For schemaless stores, fields inferred from a sample of documents. */
+  fields: FieldInfo[];
+  /** Fields that identify one record (primary key columns, `_id`, the Redis key, …). */
+  keyFields: string[];
+  approximateCount?: number;
+}
+
+/** One row, document or value. Values are JSON-compatible after the adapter converts them. */
+export type DataRecord = Record<string, unknown>;
+
+/** Identifies one record: primary-key values by field name. */
+export type RecordKey = Record<string, unknown>;
+
+export interface Filter {
+  field: string;
+  op: "eq" | "neq" | "lt" | "lte" | "gt" | "gte" | "contains" | "isNull" | "notNull";
+  value?: unknown;
+}
+
+export interface ReadOptions {
+  filters?: Filter[];
+  sort?: { field: string; direction: "asc" | "desc" }[];
+  /** Page size; adapters cap it so a single read can't load a whole table. */
+  limit: number;
+  /** Opaque continuation token from the previous page, or undefined for the first page. */
+  cursor?: string;
+}
+
+export interface Page {
+  records: DataRecord[];
+  fields: FieldInfo[];
+  /** Present when there is another page. */
+  nextCursor?: string;
+}
+
+export interface WriteResult {
+  affected: number;
+}
+
+export interface ResultSet {
+  /** One entry per statement that returned rows, plus affected counts for the rest. */
+  results: { fields: FieldInfo[]; records: DataRecord[]; affected?: number }[];
+  durationMs: number;
+}

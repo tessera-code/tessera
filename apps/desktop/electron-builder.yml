@@ -1,0 +1,37 @@
+# Installers for each platform, published to GitHub Releases. electron-updater
+# reads the same releases to update installed copies.
+appId: app.tessera.desktop
+productName: Tessera
+directories:
+  buildResources: build
+  output: release/${version}
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - "**/*.node"
+mac:
+  target:
+    - target: dmg
+      arch: [universal]
+    - target: zip
+      arch: [universal]
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  # Signing and notarisation need an Apple Developer ID; tracked as an issue.
+  notarize: false
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  target: [AppImage, deb]
+  category: Development
+publish:
+  provider: github
+  owner: kirankkadam
+  repo: tessera
+  releaseType: release

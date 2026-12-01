@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+release/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+# The private licensed-features repo is pulled in here by release CI only.
+pro/
+*.tsbuildinfo
