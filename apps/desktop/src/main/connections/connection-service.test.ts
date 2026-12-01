@@ -1,0 +1,135 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ConnectionInput } from "../../shared/ipc";
+import { SecretStorageUnavailableError, SecretStore } from "../storage/secret-store";
+import { SETTINGS_FILE, SettingsReadOnlyError, SettingsStore } from "../storage/settings-store";
+import { fakeCipher, tempDir } from "../storage/test-helpers";
+import { ConnectionNotFoundError, ConnectionService, InvalidInputError } from "./connection-service";
+
+let dir: string;
+let cleanup: () => Promise<void>;
+
+beforeEach(async () => ({ dir, cleanup } = await tempDir()));
+afterEach(() => cleanup());
+
+async function service(cipherOptions?: Parameters<typeof fakeCipher>[0]) {
+  const settings = await SettingsStore.open({ dir });
+  const secrets = await SecretStore.open({ dir, cipher: fakeCipher(cipherOptions) });
+  return new ConnectionService(settings, secrets);
+}
+
+const input: ConnectionInput = {
+  name: "Prod DB",
+  engine: "postgres",
+  options: { host: "db.example.com", port: 5432, database: "app", user: "admin" },
+  readOnly: true,
+  color: "#cc3333",
+  password: "hunter2-very-secret",
+};
+
+async function allFilesText(): Promise<string> {
+  const files = await readdir(dir);
+  return (await Promise.all(files.map((f) => readFile(join(dir, f), "utf8")))).join("\n");
+}
+
+describe("ConnectionService", () => {
+  it("creates a connection that survives a restart, without the password on disk", async () => {
+    const created = await (await service()).create(input);
+    expect(created).toMatchObject({ name: "Prod DB", engine: "postgres", readOnly: true, hasPassword: true });
+    expect(created).not.toHaveProperty("password");
+    expect(created).not.toHaveProperty("secretRef");
+
+    const restarted = await service();
+    expect(restarted.list().connections).toEqual([created]);
+    expect((await restarted.getConnectionWithSecret(created.id)).secret).toBe("hunter2-very-secret");
+
+    expect(await allFilesText()).not.toContain("hunter2-very-secret");
+    expect(await readFile(join(dir, SETTINGS_FILE), "utf8")).not.toMatch(/password/i);
+  });
+
+  it("creates a connection without a password", async () => {
+    const svc = await service();
+    const { password: _, ...noPassword } = input;
+    const created = await svc.create(noPassword);
+    expect(created.hasPassword).toBe(false);
+    expect((await svc.getConnectionWithSecret(created.id)).secret).toBeUndefined();
+  });
+
+  it("rejects invalid input with a readable message", async () => {
+    const svc = await service();
+    await expect(svc.create({ ...input, name: "  " })).rejects.toThrow(InvalidInputError);
+    await expect(svc.create({ ...input, engine: "excel" })).rejects.toThrow(InvalidInputError);
+    await expect(svc.create({ ...input, color: "red" })).rejects.toThrow(/Colour/);
+    await expect(svc.create({ ...input, secretRef: "connection:someone-else" })).rejects.toThrow(InvalidInputError);
+    await expect(svc.create(null)).rejects.toThrow(InvalidInputError);
+    expect(svc.list().connections).toEqual([]);
+  });
+
+  it("updates fields, keeps the password unless told otherwise, and clears colour with null", async () => {
+    const svc = await service();
+    const { id } = await svc.create(input);
+
+    const updated = await svc.update(id, { name: "Prod (replica)", color: null, readOnly: false });
+    expect(updated).toMatchObject({ name: "Prod (replica)", readOnly: false, hasPassword: true });
+    expect(updated).not.toHaveProperty("color");
+    expect((await svc.getConnectionWithSecret(id)).secret).toBe("hunter2-very-secret");
+  });
+
+  it("changes and clears the password", async () => {
+    const svc = await service();
+    const { id } = await svc.create(input);
+
+    await svc.update(id, { password: "new-pass" });
+    expect((await svc.getConnectionWithSecret(id)).secret).toBe("new-pass");
+
+    const cleared = await svc.update(id, { password: null });
+    expect(cleared.hasPassword).toBe(false);
+    expect((await svc.getConnectionWithSecret(id)).secret).toBeUndefined();
+    expect(await allFilesText()).not.toContain("new-pass");
+  });
+
+  it("deletes the connection and its password", async () => {
+    const svc = await service();
+    const { id } = await svc.create(input);
+    await svc.delete(id);
+
+    expect(svc.list().connections).toEqual([]);
+    const secrets = JSON.parse(await readFile(join(dir, "secrets.json"), "utf8"));
+    expect(secrets.entries).toEqual({});
+  });
+
+  it("reports unknown and malformed ids", async () => {
+    const svc = await service();
+    await expect(svc.delete("6f1c2c7e-8d1b-4f6a-9b0e-2a7c1d3e4f5a")).rejects.toThrow(ConnectionNotFoundError);
+    await expect(svc.delete("../../etc/passwd")).rejects.toThrow(InvalidInputError);
+  });
+
+  it("refuses passwords when the OS has no secure storage, and saves nothing", async () => {
+    const svc = await service({ available: false });
+    expect(svc.list().canSavePasswords).toBe(false);
+    await expect(svc.create(input)).rejects.toThrow(SecretStorageUnavailableError);
+    expect(svc.list().connections).toEqual([]);
+  });
+
+  it("touches nothing when the settings are read-only", async () => {
+    await writeFile(join(dir, SETTINGS_FILE), JSON.stringify({ schemaVersion: 999 }));
+    const svc = await service();
+    expect(svc.list().warning).toMatch(/newer version/);
+    await expect(svc.create(input)).rejects.toThrow(SettingsReadOnlyError);
+    expect(await readdir(dir)).toEqual([SETTINGS_FILE]);
+  });
+
+  it("prunes passwords left behind by a connection that no longer exists", async () => {
+    const svc = await service();
+    const { id } = await svc.create(input);
+    const settings = JSON.parse(await readFile(join(dir, SETTINGS_FILE), "utf8"));
+    settings.connections = [];
+    await writeFile(join(dir, SETTINGS_FILE), JSON.stringify(settings));
+
+    const restarted = await service();
+    await restarted.pruneSecrets();
+    const secrets = JSON.parse(await readFile(join(dir, "secrets.json"), "utf8"));
+    expect(Object.keys(secrets.entries)).not.toContain(`connection:${id}`);
+  });
+});

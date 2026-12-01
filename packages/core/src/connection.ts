@@ -1,14 +1,17 @@
 /** Every database engine Tessera knows about. An adapter package exists (or is planned) for each. */
-export type EngineId =
-  | "postgres"
-  | "mysql"
-  | "sqlite"
-  | "mssql"
-  | "oracle"
-  | "mongodb"
-  | "redis"
-  | "cassandra"
-  | "dynamodb";
+export const ENGINE_IDS = [
+  "postgres",
+  "mysql",
+  "sqlite",
+  "mssql",
+  "oracle",
+  "mongodb",
+  "redis",
+  "cassandra",
+  "dynamodb",
+] as const;
+
+export type EngineId = (typeof ENGINE_IDS)[number];
 
 export interface SshTunnelConfig {
   host: string;
