@@ -1,5 +1,5 @@
 import type { PoolConfig } from "pg";
-import { TesseraError, type ConnectionConfig } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
 
 export type SslMode = "disable" | "require" | "verify-full";
 
@@ -19,6 +19,31 @@ export interface PostgresSettings {
    */
   sslMode: SslMode;
 }
+
+/** The connection form. Empty fields fall back to the defaults in `parseSettings`. */
+export const connectionFields: ConnectionField[] = [
+  { key: "host", kind: "text", label: "Host", placeholder: "localhost", required: true },
+  { key: "port", kind: "number", label: "Port", placeholder: "5432", min: 1, max: 65535 },
+  {
+    key: "database",
+    kind: "text",
+    label: "Database",
+    placeholder: "postgres",
+    help: "The database to open first. Other databases on the server open when you expand them.",
+  },
+  { key: "user", kind: "text", label: "User", placeholder: "postgres" },
+  {
+    key: "sslMode",
+    kind: "select",
+    label: "SSL",
+    choices: [
+      { value: "", label: "Automatic (off for this computer, required otherwise)" },
+      { value: "disable", label: "Off" },
+      { value: "require", label: "Required, without checking the certificate" },
+      { value: "verify-full", label: "Required, and the certificate must be valid" },
+    ],
+  },
+];
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 const SSL_MODES: readonly SslMode[] = ["disable", "require", "verify-full"];

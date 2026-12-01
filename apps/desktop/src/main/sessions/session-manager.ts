@@ -53,8 +53,9 @@ export class SessionManager {
     this.connectTimeoutMs = options.connectTimeoutMs ?? 20_000;
   }
 
-  async open(connectionId: string): Promise<SessionInfo> {
-    const session = this.sessions.get(connectionId) ?? (await this.openOnce(connectionId));
+  /** `secret` replaces the saved password, for connections that don't save one. */
+  async open(connectionId: string, secret?: string): Promise<SessionInfo> {
+    const session = this.sessions.get(connectionId) ?? (await this.openOnce(connectionId, secret));
     return describeSession(session);
   }
 
@@ -120,7 +121,7 @@ export class SessionManager {
     return this.call(connectionId, (a) => a.delete(target, keys), { write: true });
   }
 
-  // Read-only enforcement for queries (which can write) comes with the safety work in #16.
+  // Read-only enforcement for queries (which can write) comes with the safety work in #12.
   runQuery(connectionId: string, text: string, requestId?: string): Promise<ResultSet> {
     return this.call(connectionId, (a, signal) => a.runQuery(text, { signal }), { requestId });
   }
@@ -130,11 +131,13 @@ export class SessionManager {
     this.requestOwners.get(requestId)?.requests.get(requestId)?.abort();
   }
 
-  private openOnce(connectionId: string): Promise<Session> {
+  private openOnce(connectionId: string, secretOverride?: string): Promise<Session> {
     let pending = this.opening.get(connectionId);
     if (!pending) {
       pending = (async () => {
-        const { config, secret } = await this.options.connections.getConnectionWithSecret(connectionId);
+        const saved = await this.options.connections.getConnectionWithSecret(connectionId);
+        const { config } = saved;
+        const secret = secretOverride ?? saved.secret;
         const adapter = this.options.registry.get(config.engine).create();
         try {
           await this.connect(adapter, config, secret);

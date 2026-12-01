@@ -65,10 +65,39 @@ export interface DatabaseAdapter {
   applyChanges?(target: ObjectRef, changes: ChangeSet): Promise<ChangeSetResult>;
 }
 
+interface FieldBase {
+  /** The key in `ConnectionConfig.options`. */
+  key: string;
+  label: string;
+  /** One short sentence shown under the field. */
+  help?: string;
+  required?: boolean;
+}
+
+/**
+ * One field of an engine's connection form. The UI draws the form from these,
+ * so a new adapter gets a working form without UI changes. A field left empty
+ * is left out of `options`, so the adapter's own default applies; describe
+ * that default in `placeholder` (or as a choice labelled e.g. "Automatic").
+ */
+export type ConnectionField =
+  | (FieldBase & { kind: "text"; placeholder?: string })
+  | (FieldBase & { kind: "number"; placeholder?: string; min?: number; max?: number })
+  | (FieldBase & { kind: "boolean" })
+  | (FieldBase & {
+      kind: "select";
+      /** A choice with value "" means "not set"; put the adapter's default first. */
+      choices: { value: string; label: string }[];
+    });
+
 /** Creates an unconnected adapter. Each adapter package default-exports one of these. */
 export interface AdapterFactory {
   engine: EngineId;
   displayName: string;
   capabilities: AdapterCapabilities;
+  /** The connection form, in display order. The password field is separate (see `usesPassword`). */
+  connectionFields: ConnectionField[];
+  /** Whether connecting can take a password, which is kept in the OS keychain. */
+  usesPassword: boolean;
   create(): DatabaseAdapter;
 }

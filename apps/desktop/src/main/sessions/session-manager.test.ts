@@ -51,6 +51,13 @@ describe("SessionManager", () => {
     await expect(setup({ saved, secret: "memory" }).sessions.open(ID)).resolves.toMatchObject({ connectionId: ID });
   });
 
+  it("uses a password given at connect time instead of the saved one", async () => {
+    const saved = config({ options: { requirePassword: true } });
+    await expect(setup({ saved }).sessions.open(ID)).rejects.toMatchObject({ code: "auth-failed" });
+    await expect(setup({ saved }).sessions.open(ID, "memory")).resolves.toMatchObject({ connectionId: ID });
+    await expect(setup({ saved, secret: "memory" }).sessions.open(ID, "wrong")).rejects.toMatchObject({ code: "auth-failed" });
+  });
+
   it("fails calls on a connection that isn't open", async () => {
     const { sessions } = setup();
     await expect(sessions.ping(ID)).rejects.toMatchObject({ code: "not-connected" });

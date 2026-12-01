@@ -7,6 +7,9 @@
   --color-text: #e6e8ee;
   --color-muted: #8b93a7;
   --color-accent: #5b8cff;
+  --color-danger: #e5484d;
+  --color-success: #30a46c;
+  --color-warning: #ffc53d;
 }
 
 html,
@@ -20,4 +23,10 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+
+input,
+select {
+  color-scheme: dark;
 }

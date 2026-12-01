@@ -41,6 +41,25 @@ export class ConnectionNotFoundError extends TesseraError {
 
 const secretRefFor = (id: string): string => `connection:${id}`;
 
+/** Patch fields that don't affect how Tessera connects, so an open session can stay open. */
+const COSMETIC_FIELDS = new Set(["name", "color"]);
+
+/** Whether applying `patch` changes how the connection connects (so an open session must close). */
+export function changesConnection(patch: unknown): boolean {
+  if (typeof patch !== "object" || patch === null) return true;
+  return Object.keys(patch).some((key) => !COSMETIC_FIELDS.has(key));
+}
+
+/** "Prod" -> "Prod (copy)", then "Prod (copy 2)", ... skipping names already taken. */
+export function copyName(name: string, taken: Iterable<string>): string {
+  const names = new Set(taken);
+  const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
+  for (let n = 1; ; n++) {
+    const candidate = `${base} (copy${n === 1 ? "" : ` ${n}`})`.slice(-200);
+    if (!names.has(candidate)) return candidate;
+  }
+}
+
 /**
  * Saved connections: the only place that changes them. Arguments are typed
  * `unknown` because they arrive from the renderer and are validated here.
@@ -110,6 +129,32 @@ export class ConnectionService {
     if (password === null && existing.secretRef) await this.secrets.delete(existing.secretRef);
 
     return this.summarize(next.connections.find((c) => c.id === connectionId)!);
+  }
+
+  async duplicate(id: unknown): Promise<ConnectionSummary> {
+    const original = this.find(parse(idSchema, id));
+    this.settings.assertWritable();
+    const { id: _id, secretRef, ...fields } = original;
+    const copy: StoredConnection = {
+      ...structuredClone(fields),
+      id: randomUUID(),
+      name: copyName(original.name, this.settings.get().connections.map((c) => c.name)),
+    };
+    const secret = secretRef ? await this.secrets.get(secretRef) : undefined;
+    if (secret !== undefined) {
+      copy.secretRef = secretRefFor(copy.id);
+      await this.secrets.set(copy.secretRef, secret);
+    }
+    try {
+      await this.settings.update((s) => {
+        const at = s.connections.findIndex((c) => c.id === original.id);
+        s.connections.splice(at + 1, 0, copy);
+      });
+    } catch (err) {
+      if (copy.secretRef) await this.secrets.delete(copy.secretRef).catch(() => undefined);
+      throw err;
+    }
+    return this.summarize(copy);
   }
 
   async delete(id: unknown): Promise<void> {

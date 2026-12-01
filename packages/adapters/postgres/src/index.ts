@@ -24,7 +24,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { mapPgError, type ErrorContext } from "./errors.js";
-import { describeServer, parseSettings, poolConfig, type PostgresSettings } from "./options.js";
+import { connectionFields, describeServer, parseSettings, poolConfig, type PostgresSettings } from "./options.js";
 import { assertColumns, ident, keyCondition, orderClause, Params, qualified, whereClause } from "./sql.js";
 import { toJsonSafe, typeParsers } from "./values.js";
 
@@ -364,6 +364,8 @@ const factory: AdapterFactory = {
   engine: "postgres",
   displayName: "PostgreSQL",
   capabilities,
+  connectionFields,
+  usesPassword: true,
   create: () => new PostgresAdapter(),
 };
 export default factory;

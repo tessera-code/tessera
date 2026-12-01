@@ -59,7 +59,9 @@ macOS builds run on `main` only, because macOS runners are scarce.
 1. Create `packages/adapters/<engine>` with a `package.json` named `@tessera/adapter-<engine>`
    that depends on `@tessera/core` (`workspace:*`), and default-export an `AdapterFactory`.
 2. Implement `DatabaseAdapter` from `@tessera/core`. Declare honest `capabilities`; the UI
-   reads them to decide which views and actions to show.
+   reads them to decide which views and actions to show. Describe the connection form in
+   `connectionFields` (and set `usesPassword`); the app draws the form from it, so no UI code
+   is needed.
 3. Throw `TesseraError` with a code and a message the user can act on. Use
    `fromNetworkError` for network failures, then map the driver's own errors (bad password,
    permission denied, constraint violations, ...).
