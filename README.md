@@ -41,6 +41,7 @@ pnpm dev          # run the app with hot reload
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:integration   # adapter contract tests; real databases need Docker
 pnpm dist         # build installers into apps/desktop/release/
 ```
 

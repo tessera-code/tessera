@@ -65,7 +65,8 @@ macOS builds run on `main` only, because macOS runners are scarce.
    permission denied, constraint violations, ...).
 4. Honour the `AbortSignal` passed to `read` and `runQuery`, so cancelling stops the work on
    the server too.
-5. Run the shared contract test suite against a real database in Docker.
+5. Add a setup file for the shared contract test suite, which runs against a real database
+   in Docker. See [tests/integration](tests/integration/README.md).
 6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts` and add the package to
    the desktop app's dependencies.
 

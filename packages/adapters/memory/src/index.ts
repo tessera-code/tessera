@@ -60,6 +60,16 @@ export class MemoryAdapter implements DatabaseAdapter {
     this.databases = undefined;
   }
 
+  /**
+   * Adds or replaces a table, for tests (e.g. the shared adapter contract
+   * suite). Real adapters create test tables with SQL instead.
+   */
+  loadTable(database: string, name: string, table: Table): void {
+    const dbs = this.db();
+    if (!dbs.has(database)) dbs.set(database, new Map());
+    dbs.get(database)!.set(name, structuredClone(table));
+  }
+
   async ping(): Promise<void> {
     this.db();
   }
@@ -188,6 +198,7 @@ const factory: AdapterFactory = {
   create: () => new MemoryAdapter(),
 };
 export default factory;
+export type { Table } from "./seed.js";
 
 function notFound(ref: ObjectRef): TesseraError {
   return new TesseraError("not-found", `"${ref.path.join(".")}" doesn't exist.`);
