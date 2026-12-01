@@ -32,6 +32,6 @@ linux:
   category: Development
 publish:
   provider: github
-  owner: kirankkadam
+  owner: tessera-developer
   repo: tessera
   releaseType: release
