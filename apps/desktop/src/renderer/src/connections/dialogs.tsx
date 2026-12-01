@@ -5,10 +5,13 @@ import { toIpcError } from "./useConnections";
 
 export function DeleteDialog({
   connection,
+  staged = 0,
   onConfirm,
   onClose,
 }: {
   connection: ConnectionSummary;
+  /** Unapplied edits in the connection's open tabs, which deleting discards. */
+  staged?: number;
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -20,6 +23,11 @@ export function DeleteDialog({
         This removes the saved connection{connection.hasPassword ? " and its saved password" : ""} from Tessera. The database
         itself isn't changed.
       </p>
+      {staged > 0 && (
+        <p className="mt-2 text-sm text-warning">
+          {staged === 1 ? "1 staged change hasn't" : `${staged} staged changes haven't`} been applied and will be discarded.
+        </p>
+      )}
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error.message}</p>}
       <div className="mt-5 flex justify-end gap-2">
         {/* Cancel comes first and takes focus, so Enter doesn't delete by accident. */}

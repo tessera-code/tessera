@@ -15,6 +15,7 @@ export const ERROR_CODES = [
   "unsupported",
   // Tessera itself
   "read-only",
+  "confirmation-required",
   "not-found",
   "invalid-input",
   "settings-read-only",

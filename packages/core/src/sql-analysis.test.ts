@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { analyzeSql, splitSql } from "./sql-analysis.js";
+
+const pg = { dollarQuotes: true };
+const kinds = (sql: string) => analyzeSql(sql, pg).map((s) => `${s.command}:${s.kind}`);
+const destructive = (sql: string) => analyzeSql(sql, pg).map((s) => s.destructive ?? null);
+
+describe("splitSql", () => {
+  it("splits on semicolons outside strings, names, comments and $$ bodies", () => {
+    const sql = `SELECT 'a;b', "c;d" -- e;f
+      ; /* g; /* nested; */ h */ SELECT 1;
+      CREATE FUNCTION f() RETURNS int AS $body$ BEGIN; RETURN 1; END $body$ LANGUAGE plpgsql;
+      SELECT $$x;y$$; SELECT $1;`;
+    expect(splitSql(sql, pg).map((s) => s.text.replace(/\s+/g, " ").slice(0, 20))).toEqual([
+      `SELECT 'a;b', "c;d" `,
+      "/* g; /* nested; */ ",
+      "CREATE FUNCTION f() ",
+      "SELECT $$x;y$$",
+      "SELECT $1",
+    ]);
+  });
+
+  it("drops empty and comment-only statements", () => {
+    expect(splitSql(";; -- nothing\n /* here */ ;", pg)).toEqual([]);
+  });
+
+  it("handles '' and E'\\'' escapes, and MySQL backslashes and backticks", () => {
+    expect(splitSql("SELECT 'it''s; fine'; SELECT E'a\\'; b'", pg)).toHaveLength(2);
+    expect(splitSql("SELECT 'a\\'; b', `x;y` # c;d\n; SELECT 2", { mysql: true, backticks: true })).toHaveLength(2);
+  });
+});
+
+describe("analyzeSql", () => {
+  it("classifies reads, writes and transaction control", () => {
+    expect(kinds("SELECT 1; WITH x AS (SELECT 1) SELECT * FROM x; SHOW search_path; EXPLAIN SELECT 1; VALUES (1); TABLE t")).toEqual([
+      "SELECT:read",
+      "WITH:read",
+      "SHOW:read",
+      "EXPLAIN:read",
+      "VALUES:read",
+      "TABLE:read",
+    ]);
+    expect(kinds("BEGIN; SET search_path = x; COMMIT; ROLLBACK")).toEqual(["BEGIN:control", "SET:control", "COMMIT:control", "ROLLBACK:control"]);
+    expect(kinds("INSERT INTO t VALUES (1); CREATE TABLE t (id int); VACUUM; CALL p(); DO $$ BEGIN END $$; GRANT x TO y")).toEqual([
+      "INSERT:write",
+      "CREATE:write",
+      "VACUUM:write",
+      "CALL:write",
+      "DO:write",
+      "GRANT:write",
+    ]);
+  });
+
+  it("treats reads that hide writes as writes", () => {
+    expect(kinds("WITH gone AS (DELETE FROM t RETURNING *) SELECT * FROM gone")).toEqual(["WITH:write"]);
+    expect(kinds("EXPLAIN ANALYZE UPDATE t SET a = 1 WHERE id = 1")).toEqual(["EXPLAIN:write"]);
+    expect(kinds("SELECT * INTO copy FROM t")).toEqual(["SELECT:write"]);
+    // Locking clauses and string contents are not writes.
+    expect(kinds("SELECT * FROM t FOR UPDATE; SELECT 'DELETE FROM t'; SELECT replace(name, 'a', 'b') FROM t")).toEqual([
+      "SELECT:read",
+      "SELECT:read",
+      "SELECT:read",
+    ]);
+  });
+
+  it("treats attempts to leave read-only mode as writes", () => {
+    expect(
+      kinds(`SET default_transaction_read_only = off;
+        SELECT set_config('default_transaction_read_only', 'off', false);
+        BEGIN READ WRITE;
+        SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE;
+        SET transaction_read_only TO off;
+        SET ROLE admin`),
+    ).toEqual(["SET:write", "SELECT:write", "BEGIN:write", "SET:write", "SET:write", "SET:write"]);
+    expect(kinds("BEGIN READ ONLY")).toEqual(["BEGIN:control"]);
+  });
+
+  it("flags statements that can wipe data", () => {
+    expect(destructive("DELETE FROM shop.orders")).toEqual(["DELETE without WHERE removes every row of shop.orders."]);
+    expect(destructive(`UPDATE "Shop"."Orders" SET status = 'x'`)).toEqual(["UPDATE without WHERE changes every row of Shop.Orders."]);
+    expect(destructive("DROP TABLE t; DROP SCHEMA s CASCADE")).toEqual([
+      "DROP TABLE permanently removes the table and everything in it.",
+      "DROP SCHEMA permanently removes the schema and everything in it.",
+    ]);
+    expect(destructive("TRUNCATE orders")).toEqual(["TRUNCATE removes every row of orders."]);
+    expect(destructive("ALTER TABLE t DROP COLUMN c")).toEqual(["ALTER … DROP permanently removes a column, constraint or other part of the object."]);
+    expect(destructive("WITH x AS (DELETE FROM t RETURNING id) SELECT * FROM x")).toEqual(["DELETE without WHERE removes every row of t."]);
+    // A WHERE inside a subquery doesn't count for the outer UPDATE.
+    expect(destructive("UPDATE t SET a = (SELECT max(b) FROM u WHERE u.id = 1)")).toEqual(["UPDATE without WHERE changes every row of t."]);
+  });
+
+  it("doesn't flag statements limited by WHERE, or clauses that look similar", () => {
+    expect(
+      destructive(`DELETE FROM t WHERE id = 1;
+        UPDATE t SET a = 1 WHERE id IN (SELECT id FROM u);
+        DELETE FROM t USING u WHERE t.id = u.id;
+        INSERT INTO t VALUES (1) ON CONFLICT (id) DO UPDATE SET a = 2;
+        ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (u) REFERENCES u ON DELETE CASCADE;
+        SELECT * FROM t FOR UPDATE;
+        SELECT 'DROP TABLE t'`),
+    ).toEqual([null, null, null, null, null, null, null]);
+  });
+});

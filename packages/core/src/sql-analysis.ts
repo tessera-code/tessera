@@ -1,0 +1,201 @@
+import type { StatementAnalysis } from "./adapter.js";
+
+/**
+ * Splits SQL into statements and classifies them, without a full parser:
+ * enough to keep read-only connections read-only and to ask before
+ * statements that can wipe data. When unsure it errs on the safe side
+ * (treats a statement as a write, or as destructive).
+ *
+ * Strings, quoted names, comments and (for Postgres) $$-quoted bodies are
+ * skipped, so `SELECT 'DROP TABLE x'` is a read.
+ */
+
+export interface SqlDialect {
+  /** Postgres `$tag$ … $tag$` strings. */
+  dollarQuotes?: boolean;
+  /** MySQL `` `name` `` identifiers. */
+  backticks?: boolean;
+  /** MySQL: backslash escapes in every string, and `#` comments. */
+  mysql?: boolean;
+}
+
+interface Token {
+  type: "word" | "ident" | "string" | "punct";
+  /** Words are upper-cased; other tokens keep their text. */
+  value: string;
+  /** Parenthesis depth the token sits at. */
+  depth: number;
+}
+
+interface RawStatement {
+  text: string;
+  tokens: Token[];
+}
+
+export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] {
+  const statements: RawStatement[] = [];
+  let tokens: Token[] = [];
+  let start = 0;
+  let depth = 0;
+  let i = 0;
+  const n = sql.length;
+
+  const finish = (end: number) => {
+    const text = sql.slice(start, end).trim();
+    if (tokens.length > 0) statements.push({ text, tokens });
+    tokens = [];
+    depth = 0;
+  };
+
+  while (i < n) {
+    const c = sql[i]!;
+    const next = sql[i + 1];
+    if (/\s/.test(c)) {
+      i++;
+    } else if ((c === "-" && next === "-") || (dialect.mysql && c === "#")) {
+      while (i < n && sql[i] !== "\n") i++;
+    } else if (c === "/" && next === "*") {
+      let nest = 1;
+      i += 2;
+      while (i < n && nest > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          nest++;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          nest--;
+          i += 2;
+        } else i++;
+      }
+    } else if (c === "'") {
+      const prev = sql[i - 1];
+      const backslashes = dialect.mysql || prev === "E" || prev === "e";
+      let j = i + 1;
+      while (j < n) {
+        if (backslashes && sql[j] === "\\") j += 2;
+        else if (sql[j] === "'" && sql[j + 1] === "'") j += 2;
+        else if (sql[j] === "'") break;
+        else j++;
+      }
+      tokens.push({ type: "string", value: sql.slice(i + 1, j), depth });
+      i = j + 1;
+    } else if (c === '"' || (dialect.backticks && c === "`")) {
+      let j = i + 1;
+      while (j < n) {
+        if (sql[j] === c && sql[j + 1] === c) j += 2;
+        else if (sql[j] === c) break;
+        else j++;
+      }
+      tokens.push({ type: "ident", value: sql.slice(i + 1, j).replaceAll(c + c, c), depth });
+      i = j + 1;
+    } else if (dialect.dollarQuotes && c === "$" && !/[\w$]/.test(sql[i - 1] ?? "") && /^\$(?:[A-Za-z_]\w*)?\$/.test(sql.slice(i, i + 64))) {
+      const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i, i + 64))![0];
+      const end = sql.indexOf(tag, i + tag.length);
+      const close = end < 0 ? n : end;
+      tokens.push({ type: "string", value: sql.slice(i + tag.length, close), depth });
+      i = end < 0 ? n : end + tag.length;
+    } else if (/[A-Za-z_]/.test(c)) {
+      let j = i + 1;
+      while (j < n && /[\w$]/.test(sql[j]!)) j++;
+      tokens.push({ type: "word", value: sql.slice(i, j).toUpperCase(), depth });
+      i = j;
+    } else if (c === ";") {
+      finish(i);
+      start = i + 1;
+      i++;
+    } else {
+      if (c === "(") tokens.push({ type: "punct", value: c, depth: depth++ });
+      else if (c === ")") tokens.push({ type: "punct", value: c, depth: (depth = Math.max(0, depth - 1)) });
+      else tokens.push({ type: "punct", value: c, depth });
+      i++;
+    }
+  }
+  finish(n);
+  return statements;
+}
+
+const READ_COMMANDS = new Set(["SELECT", "WITH", "VALUES", "TABLE", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "FETCH", "MOVE", "CLOSE", "DECLARE"]);
+const CONTROL_COMMANDS = new Set(["BEGIN", "START", "COMMIT", "END", "ROLLBACK", "ABORT", "SAVEPOINT", "RELEASE", "SET", "RESET"]);
+/** Words that make a statement that starts like a read change data (data-modifying CTEs, EXPLAIN ANALYZE DELETE …). */
+const WRITE_WORDS = new Set(["INSERT", "UPDATE", "DELETE", "MERGE"]);
+/** Settings that would turn read-only mode off again. */
+const READ_ONLY_ESCAPES = /\b(?:default_)?transaction_read_only\b|\btx_read_only\b|\btransaction_read_only\b/i;
+
+/** UPDATE / DELETE used as a clause rather than a statement: FOR UPDATE, ON DELETE CASCADE, DO UPDATE … */
+function isClause(tokens: Token[], at: number): boolean {
+  const prev = tokens[at - 1];
+  return prev?.type === "word" && ["FOR", "KEY", "ON", "DO"].includes(prev.value);
+}
+
+/** The table name after `at`, e.g. `"shop"."orders"` → shop.orders. */
+function nameAfter(tokens: Token[], at: number): string {
+  const parts: string[] = [];
+  for (let i = at; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.type === "ident" || (t.type === "word" && !["ONLY", "FROM", "SET", "WHERE", "USING", "AS"].includes(t.value))) {
+      parts.push(t.type === "word" ? t.value.toLowerCase() : t.value);
+      if (tokens[i + 1]?.value !== ".") break;
+      i++;
+    } else if (parts.length) break;
+    else if (t.type === "word" && (t.value === "ONLY" || t.value === "FROM")) continue;
+    else break;
+  }
+  return parts.join(".") || "the table";
+}
+
+/** True when a WHERE appears at `depth` after `from`, before the group at that depth closes. */
+function hasWhere(tokens: Token[], from: number, depth: number): boolean {
+  for (let i = from + 1; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.type === "punct" && t.value === ")" && t.depth < depth) return false;
+    if (t.type === "word" && t.value === "WHERE" && t.depth === depth) return true;
+  }
+  return false;
+}
+
+function destructiveReason(tokens: Token[], command: string): string | undefined {
+  if (command === "DROP") {
+    const what = tokens[1]?.type === "word" ? tokens[1].value.toLowerCase() : "object";
+    return `DROP ${what.toUpperCase()} permanently removes the ${what} and everything in it.`;
+  }
+  if (command === "TRUNCATE") return `TRUNCATE removes every row of ${nameAfter(tokens, 1)}.`;
+  if (command === "ALTER" && tokens.some((t) => t.type === "word" && t.value === "DROP" && t.depth === 0)) {
+    return "ALTER … DROP permanently removes a column, constraint or other part of the object.";
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.type !== "word" || (t.value !== "DELETE" && t.value !== "UPDATE") || isClause(tokens, i)) continue;
+    if (!hasWhere(tokens, i, t.depth)) {
+      return t.value === "DELETE"
+        ? `DELETE without WHERE removes every row of ${nameAfter(tokens, i + 1)}.`
+        : `UPDATE without WHERE changes every row of ${nameAfter(tokens, i + 1)}.`;
+    }
+  }
+  return undefined;
+}
+
+function classify(tokens: Token[]): Pick<StatementAnalysis, "command" | "kind"> {
+  const first = tokens.find((t) => !(t.type === "punct" && t.value === "("));
+  const command = first?.type === "word" ? first.value : "?";
+  const text = tokens.map((t) => t.value).join(" ");
+  const words = tokens.filter((t) => t.type === "word").map((t) => t.value);
+  // Turning read-only mode off is a write, however it's phrased (SET, set_config(), BEGIN READ WRITE …).
+  if (READ_ONLY_ESCAPES.test(text) || /\bREAD WRITE\b/.test(words.join(" ")) || /\bSESSION (?:CHARACTERISTICS|AUTHORIZATION)\b/.test(words.join(" "))) {
+    return { command, kind: "write" };
+  }
+  if (CONTROL_COMMANDS.has(command)) return { command, kind: command === "SET" && words[1] === "ROLE" ? "write" : "control" };
+  if (READ_COMMANDS.has(command)) {
+    const writes = tokens.some((t, i) => t.type === "word" && WRITE_WORDS.has(t.value) && !isClause(tokens, i));
+    const selectInto = command === "SELECT" && tokens.some((t) => t.type === "word" && t.value === "INTO" && t.depth === 0);
+    return { command, kind: writes || selectInto ? "write" : "read" };
+  }
+  return { command, kind: "write" };
+}
+
+/** Every statement in `sql`, classified. Comment-only input gives an empty list. */
+export function analyzeSql(sql: string, dialect: SqlDialect = {}): StatementAnalysis[] {
+  return splitSql(sql, dialect).map(({ text, tokens }) => {
+    const { command, kind } = classify(tokens);
+    const destructive = destructiveReason(tokens, command);
+    return destructive ? { text, command, kind, destructive } : { text, command, kind };
+  });
+}

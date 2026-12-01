@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import memoryAdapter, { MemoryAdapter } from "@tessera/adapter-memory";
-import { TesseraError, type ConnectionConfig, type ObjectRef } from "@tessera/core";
+import { analyzeSql, TesseraError, type ConnectionConfig, type ObjectRef } from "@tessera/core";
 import { AdapterRegistry } from "../adapters/registry";
-import { SessionManager, type ConnectionLookup } from "./session-manager";
+import { checkQuery, SessionManager, type ConnectionLookup } from "./session-manager";
 
 const ID = "6f1c2c7e-8d1b-4f6a-9b0e-2a7c1d3e4f5a";
 const customers: ObjectRef = { path: ["demo", "customers"], kind: "table" };
@@ -180,5 +180,54 @@ describe("SessionManager.applyChanges", () => {
     const { sessions } = setup({ saved: config({ readOnly: true }) });
     await sessions.open(ID);
     await expect(sessions.applyChanges(ID, customers, { deletes: [{ id: 1 }] })).rejects.toMatchObject({ code: "read-only" });
+  });
+});
+
+describe("query safety", () => {
+  const sqlAdapter = (readOnly: boolean) => {
+    const adapter = memoryAdapter.create();
+    // The memory adapter only reads; give it the SQL analysis real adapters use.
+    adapter.analyzeQuery = (text) => analyzeSql(text, { dollarQuotes: true });
+    return { adapter, config: config({ readOnly }) };
+  };
+
+  it("refuses writes on read-only connections, however they are dressed up", () => {
+    const { adapter, config: cfg } = sqlAdapter(true);
+    for (const sql of [
+      "INSERT INTO t VALUES (1)",
+      "SELECT 1; DELETE FROM t WHERE id = 1",
+      "WITH x AS (UPDATE t SET a = 1 WHERE id = 1 RETURNING *) SELECT * FROM x",
+      "SET default_transaction_read_only = off",
+      "SELECT set_config('default_transaction_read_only', 'off', false)",
+    ]) {
+      expect(() => checkQuery(adapter, cfg, sql, true), sql).toThrow(expect.objectContaining({ code: "read-only" }));
+    }
+    expect(() => checkQuery(adapter, cfg, "BEGIN; SELECT * FROM t; COMMIT", false)).not.toThrow();
+  });
+
+  it("turns queries off on read-only connections when the adapter can't check them", () => {
+    const adapter = memoryAdapter.create();
+    (adapter as { analyzeQuery?: unknown }).analyzeQuery = undefined;
+    expect(() => checkQuery(adapter, config({ readOnly: true }), "SELECT 1", false)).toThrow(/can't check/);
+  });
+
+  it("asks before destructive statements, listing each one", () => {
+    const { adapter, config: cfg } = sqlAdapter(false);
+    let error: unknown;
+    try {
+      checkQuery(adapter, cfg, "DELETE FROM orders; SELECT 1; DROP TABLE t", false);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toMatchObject({ code: "confirmation-required", message: "2 statements can destroy data. Confirm to run them." });
+    expect((error as { detail: string }).detail).toContain("DELETE without WHERE removes every row of orders.");
+    expect(() => checkQuery(adapter, cfg, "DELETE FROM orders; DROP TABLE t", true)).not.toThrow();
+    expect(() => checkQuery(adapter, cfg, "DELETE FROM orders WHERE id = 1", false)).not.toThrow();
+  });
+
+  it("checks queries before they reach the adapter", async () => {
+    const { sessions } = setup({ saved: config({ readOnly: true }) });
+    await sessions.open(ID);
+    await expect(sessions.runQuery(ID, "SELECT * FROM demo.customers")).resolves.toMatchObject({ results: [expect.anything()] });
   });
 });

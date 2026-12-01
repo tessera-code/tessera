@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppInfo, ConnectionSummary, EngineInfo } from "../../shared/ipc";
 import { api, ApiError } from "./api";
-import { Button, Menu, Spinner, type MenuItem } from "./components/ui";
+import { Button, Dialog, Menu, Spinner, type MenuItem } from "./components/ui";
 import { ConnectionForm } from "./connections/ConnectionForm";
 import { ConnectionView } from "./connections/ConnectionView";
 import { DeleteDialog, PasswordDialog } from "./connections/dialogs";
-import { toInput, toPatch, unsavedPassword, type FormState } from "./connections/form-model";
+import { changesConnection, toInput, toPatch, unsavedPassword, type FormState } from "./connections/form-model";
 import { Sidebar } from "./connections/Sidebar";
 import { toIpcError, useConnections } from "./connections/useConnections";
 
@@ -59,13 +59,54 @@ export function App() {
     }
   };
 
-  const disconnect = (id: string) => connections.close(id).catch(report);
+  // Staged (unapplied) edits per connection. Anything that would drop them asks first.
+  const [dirty, setDirty] = useState<Record<string, number>>({});
+  const totalDirty = Object.values(dirty).reduce((a, b) => a + b, 0);
+  const dirtyHandlers = useRef(new Map<string, (n: number) => void>());
+  /** A stable callback per connection, so its workspace doesn't re-report on every render. */
+  const onDirtyFor = (id: string) => {
+    let handler = dirtyHandlers.current.get(id);
+    if (!handler) {
+      handler = (n: number) => setDirty((d) => (d[id] === n ? d : { ...d, [id]: n }));
+      dirtyHandlers.current.set(id, handler);
+    }
+    return handler;
+  };
+  const [discardPrompt, setDiscardPrompt] = useState<{ count: number; action: string; resolve: (ok: boolean) => void } | null>(null);
+  /** Resolves true when there's nothing to lose, or the user agrees to discard the staged edits. */
+  const confirmDiscard = (id: string, action: string): Promise<boolean> => {
+    const count = dirty[id] ?? 0;
+    if (count === 0) return Promise.resolve(true);
+    return new Promise((resolve) => setDiscardPrompt({ count, action, resolve }));
+  };
+  const answerDiscard = (ok: boolean) => {
+    discardPrompt?.resolve(ok);
+    setDiscardPrompt(null);
+  };
+
+  // Closing the window with staged edits asks first (the main process shows the dialog).
+  useEffect(() => {
+    window.onbeforeunload =
+      totalDirty > 0
+        ? (e) => {
+            e.preventDefault();
+            return "";
+          }
+        : null;
+  }, [totalDirty]);
+
+  const disconnect = async (id: string) => {
+    if (!(await confirmDiscard(id, "Disconnecting"))) return;
+    await connections.close(id).catch(report);
+  };
 
   const submitForm = async (form: FormState, engine: EngineInfo, andConnect: boolean) => {
     const existing = view.kind === "edit" ? find(view.id) : undefined;
-    const saved = existing
-      ? await connections.update(existing.id, toPatch(form, engine, existing))
-      : await connections.create(toInput(form, engine));
+    const patch = existing ? toPatch(form, engine, existing) : undefined;
+    if (existing && patch && statusOf(existing.id).state === "connected" && changesConnection(existing, patch)) {
+      if (!(await confirmDiscard(existing.id, "Saving these settings reconnects, which"))) return;
+    }
+    const saved = existing && patch ? await connections.update(existing.id, patch) : await connections.create(toInput(form, engine));
     setView({ kind: "connection", id: saved.id });
     if (andConnect) void connect(saved, unsavedPassword(form, engine));
   };
@@ -150,24 +191,32 @@ export function App() {
               onCancel={() => setView(selected ? { kind: "connection", id: selected.id } : { kind: "welcome" })}
             />
           )
-        ) : view.kind === "connection" && selected ? (
-          <ConnectionView
-            connection={selected}
-            engine={engineById.get(selected.engine)}
-            status={statusOf(selected.id)}
-            onConnect={() => void connect(selected.id)}
-            onDisconnect={() => void disconnect(selected.id)}
-            onEdit={() => setView({ kind: "edit", id: selected.id })}
-          />
-        ) : (
+        ) : view.kind === "connection" && selected ? null : (
           <Welcome hasConnections={all.length > 0} onNew={() => setView({ kind: "new" })} />
         )}
+        {/* Open connections stay mounted while you look at another one, keeping their tabs and staged edits. */}
+        {all
+          .filter((c) => statusOf(c.id).state === "connected" || c.id === selected?.id)
+          .map((c) => (
+            <div key={c.id} hidden={!(view.kind === "connection" && c.id === selected?.id)} className="flex min-h-0 flex-1 flex-col">
+              <ConnectionView
+                connection={c}
+                engine={engineById.get(c.engine)}
+                status={statusOf(c.id)}
+                onConnect={() => void connect(c.id)}
+                onDisconnect={() => void disconnect(c.id)}
+                onEdit={() => setView({ kind: "edit", id: c.id })}
+                onDirtyChange={onDirtyFor(c.id)}
+              />
+            </div>
+          ))}
       </main>
 
       {menu && menuConnection && <Menu x={menu.x} y={menu.y} items={menuItems(menuConnection)} onClose={() => setMenu(null)} />}
       {deleting && (
         <DeleteDialog
           connection={deleting}
+          staged={dirty[deleting.id] ?? 0}
           onClose={() => setDeleting(null)}
           onConfirm={async () => {
             await connections.remove(deleting.id);
@@ -197,6 +246,22 @@ export function App() {
             setAskingPassword(null);
           }}
         />
+      )}
+      {discardPrompt && (
+        <Dialog title="Discard staged changes?" onClose={() => answerDiscard(false)}>
+          <p className="text-sm text-muted">
+            {discardPrompt.action} discards {discardPrompt.count === 1 ? "1 change that hasn't" : `${discardPrompt.count} changes that haven't`} been applied
+            yet.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button autoFocus onClick={() => answerDiscard(false)}>
+              Keep editing
+            </Button>
+            <Button variant="danger" onClick={() => answerDiscard(true)}>
+              Discard changes
+            </Button>
+          </div>
+        </Dialog>
       )}
       {toast && (
         <div role="alert" className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-3 rounded-md border border-danger/40 bg-panel px-4 py-3 text-sm shadow-xl">

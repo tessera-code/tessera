@@ -71,6 +71,25 @@ export interface DatabaseAdapter {
    * without it the UI lists the changes itself.
    */
   previewChanges?(target: ObjectRef, changes: ChangeSet): Promise<string[]>;
+
+  /**
+   * Splits query text into statements and says what each one does, so the
+   * app can keep read-only connections read-only and ask before destructive
+   * statements. Optional, but without it read-only connections can't use
+   * the query editor. SQL adapters can use `analyzeSql`.
+   */
+  analyzeQuery?(text: string): StatementAnalysis[];
+}
+
+/** One statement of a query, as `analyzeQuery` sees it. */
+export interface StatementAnalysis {
+  text: string;
+  /** The statement's command word, e.g. SELECT, DELETE, deleteMany. */
+  command: string;
+  /** `control`: transactions and session settings, allowed on read-only connections. */
+  kind: "read" | "write" | "control";
+  /** Why it can destroy data, when it can (e.g. DELETE without WHERE). The user must confirm first. */
+  destructive?: string;
 }
 
 interface FieldBase {

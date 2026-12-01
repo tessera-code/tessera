@@ -49,6 +49,8 @@ export function mapPgError(err: unknown, ctx: ErrorContext): unknown {
   switch (code) {
     case "57014":
       return new CancelledError();
+    case "25006":
+      return new TesseraError("read-only", "This connection is read-only, so the server refused to change anything.", options);
     case "28P01":
       return new TesseraError("auth-failed", `Wrong user name or password for ${ctx.user ?? "this user"} on ${ctx.server}.`, options);
     case "28000":

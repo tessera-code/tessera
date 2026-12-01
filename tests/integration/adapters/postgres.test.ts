@@ -28,6 +28,7 @@ defineAdapterContract(
         selectAll: `SELECT * FROM public.${CONTRACT_TABLE}`,
         invalid: "SELEKT 1",
         slow: "SELECT pg_sleep(10)",
+        destructive: `DELETE FROM public.${CONTRACT_TABLE}`,
       },
       teardown: () => server.stop(),
     };

@@ -155,9 +155,19 @@ export class SessionManager {
     );
   }
 
-  // Read-only enforcement for queries (which can write) comes with the safety work in #12.
-  runQuery(connectionId: string, text: string, requestId?: string): Promise<ResultSet> {
-    return this.call(connectionId, (a, signal) => a.runQuery(text, { signal }), { requestId });
+  /**
+   * Runs query text after checking it (see `checkQuery`). `confirmed` means
+   * the user has confirmed its destructive statements.
+   */
+  runQuery(connectionId: string, text: string, requestId?: string, confirmed = false): Promise<ResultSet> {
+    return this.call(
+      connectionId,
+      (a, signal) => {
+        checkQuery(a, this.sessions.get(connectionId)!.config, text, confirmed);
+        return a.runQuery(text, { signal });
+      },
+      { requestId },
+    );
   }
 
   /** Stops a running call. Unknown or finished request ids are ignored. */
@@ -233,6 +243,43 @@ export class SessionManager {
         this.requestOwners.delete(requestId);
       }
     }
+  }
+}
+
+const shorten = (sql: string): string => {
+  const line = sql.replace(/\s+/g, " ").trim();
+  return line.length > 120 ? `${line.slice(0, 117)}…` : line;
+};
+
+/**
+ * The checks every query passes before it reaches the database:
+ * - read-only connections refuse any statement that would change data (the
+ *   adapter also opens read-only sessions where the engine has them, but this
+ *   check doesn't depend on that);
+ * - destructive statements need the user's confirmation.
+ */
+export function checkQuery(adapter: DatabaseAdapter, config: ConnectionConfig, text: string, confirmed: boolean): void {
+  const statements = adapter.analyzeQuery?.(text);
+  if (config.readOnly) {
+    if (!statements) {
+      throw new TesseraError("read-only", `"${config.name}" is read-only, and Tessera can't check ${adapter.engine} queries for changes, so queries are turned off for it.`);
+    }
+    const write = statements.find((s) => s.kind === "write");
+    if (write) {
+      throw new TesseraError(
+        "read-only",
+        `"${config.name}" is read-only, so this ${write.command} wasn't run. Turn off read-only mode in the connection's settings to make changes.`,
+        { detail: shorten(write.text) },
+      );
+    }
+  }
+  const destructive = (statements ?? []).filter((s) => s.destructive);
+  if (destructive.length > 0 && !confirmed) {
+    throw new TesseraError(
+      "confirmation-required",
+      destructive.length === 1 ? "This statement can destroy data. Confirm to run it." : `${destructive.length} statements can destroy data. Confirm to run them.`,
+      { detail: destructive.map((s) => `${s.destructive}\n  ${shorten(s.text)}`).join("\n") },
+    );
   }
 }
 

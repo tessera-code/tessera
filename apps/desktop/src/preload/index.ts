@@ -28,7 +28,8 @@ const api: TesseraBridge = {
     update: (connectionId, target, key, changes) =>
       ipcRenderer.invoke(IpcChannel.dbUpdate, connectionId, target, key, changes),
     delete: (connectionId, target, keys) => ipcRenderer.invoke(IpcChannel.dbDelete, connectionId, target, keys),
-    runQuery: (connectionId, text, requestId) => ipcRenderer.invoke(IpcChannel.dbRunQuery, connectionId, text, requestId),
+    runQuery: (connectionId, text, requestId, options) =>
+      ipcRenderer.invoke(IpcChannel.dbRunQuery, connectionId, text, requestId, options),
     previewChanges: (connectionId, target, changes) => ipcRenderer.invoke(IpcChannel.dbPreviewChanges, connectionId, target, changes),
     applyChanges: (connectionId, target, changes) => ipcRenderer.invoke(IpcChannel.dbApplyChanges, connectionId, target, changes),
     cancel: (requestId) => ipcRenderer.invoke(IpcChannel.dbCancel, requestId),

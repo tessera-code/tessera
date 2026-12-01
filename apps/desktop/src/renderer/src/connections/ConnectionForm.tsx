@@ -69,6 +69,8 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
       await onSubmit(form, engine, connect);
     } catch (err) {
       setSubmitError(toIpcError(err));
+    } finally {
+      // Also when saving was called off (e.g. the user kept their staged edits).
       setSubmitting(null);
     }
   };

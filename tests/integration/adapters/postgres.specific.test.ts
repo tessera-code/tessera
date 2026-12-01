@@ -190,4 +190,17 @@ describe.skipIf(!available)("postgres adapter specifics", () => {
     const preview = await adapter.previewChanges(ref, { updates: [{ key: { id: 2 }, changes: { doc: { q: "it's" } } }] });
     expect(preview).toEqual(["BEGIN;", `UPDATE "tessera_specific"."e" SET "doc" = '{"q":"it''s"}' WHERE "id" = 2;`, "COMMIT;"]);
   });
+
+  it("opens read-only sessions on read-only connections, so the server refuses writes too", async () => {
+    await adapter.runQuery("CREATE TABLE tessera_specific.ro (id int PRIMARY KEY)");
+    const ro = postgres.create();
+    await ro.connect({ ...server.config(), readOnly: true }, server.password);
+    try {
+      await expect(ro.runQuery("INSERT INTO tessera_specific.ro VALUES (1)")).rejects.toMatchObject({ code: "read-only" });
+      await expect(ro.insert(table("ro", "tessera_specific"), [{ id: 2 }])).rejects.toMatchObject({ code: "read-only" });
+      expect((await ro.runQuery("SELECT count(*)::int AS n FROM tessera_specific.ro")).results[0]?.records).toEqual([{ n: 0 }]);
+    } finally {
+      await ro.disconnect();
+    }
+  });
 });
