@@ -21,6 +21,7 @@ export function ConnectionView({
   onConnect,
   onDisconnect,
   onEdit,
+  onDirtyChange,
 }: {
   connection: ConnectionSummary;
   engine: EngineInfo | undefined;
@@ -28,6 +29,8 @@ export function ConnectionView({
   onConnect: () => void;
   onDisconnect: () => void;
   onEdit: () => void;
+  /** Staged edits across this connection's tabs. */
+  onDirtyChange?: (changes: number) => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -55,7 +58,7 @@ export function ConnectionView({
       </header>
 
       {status.state === "connected" ? (
-        <Workspace connection={c} engine={engine} />
+        <Workspace connection={c} engine={engine} onDirtyChange={onDirtyChange} />
       ) : (
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {status.state === "failed" && (
@@ -72,10 +75,22 @@ export function ConnectionView({
 }
 
 /** An open connection: the object tree beside tabs of opened objects. */
-function Workspace({ connection, engine }: { connection: ConnectionSummary; engine: EngineInfo | undefined }) {
+function Workspace({
+  connection,
+  engine,
+  onDirtyChange,
+}: {
+  connection: ConnectionSummary;
+  engine: EngineInfo | undefined;
+  onDirtyChange?: ((changes: number) => void) | undefined;
+}) {
   const [state, setState] = useState<Tabs>(noTabs);
   // Staged edits per tab, so closing one with unapplied edits asks first.
   const [dirty, setDirty] = useState<Record<string, number>>({});
+  const totalDirty = Object.values(dirty).reduce((a, b) => a + b, 0);
+  useEffect(() => onDirtyChange?.(totalDirty), [totalDirty, onDirtyChange]);
+  // Disconnecting unmounts the workspace, and its edits with it.
+  useEffect(() => () => onDirtyChange?.(0), [onDirtyChange]);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const requestClose = (id: string) => {
     if ((dirty[id] ?? 0) > 0) setConfirmClose(id);

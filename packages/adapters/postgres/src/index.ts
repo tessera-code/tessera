@@ -1,6 +1,7 @@
 import pg, { type Pool, type PoolClient, type QueryResult } from "pg";
 import {
   CancelledError,
+  analyzeSql,
   isTesseraError,
   TesseraError,
   throwIfCancelled,
@@ -21,6 +22,7 @@ import {
   type ReadOptions,
   type RecordKey,
   type ResultSet,
+  type StatementAnalysis,
   type StatementResult,
   type WriteResult,
 } from "@tessera/core";
@@ -261,6 +263,10 @@ export class PostgresAdapter implements DatabaseAdapter {
         return result;
       });
     });
+  }
+
+  analyzeQuery(text: string): StatementAnalysis[] {
+    return analyzeSql(text, { dollarQuotes: true });
   }
 
   async previewChanges(target: ObjectRef, changes: ChangeSet): Promise<string[]> {

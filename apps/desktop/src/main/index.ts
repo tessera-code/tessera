@@ -29,6 +29,19 @@ function createWindow(): void {
 
   win.once("ready-to-show", () => win.show());
 
+  // The UI blocks unloading while it has staged edits; ask before throwing them away.
+  win.webContents.on("will-prevent-unload", (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "warning",
+      buttons: ["Discard and close", "Keep editing"],
+      defaultId: 1,
+      cancelId: 1,
+      message: "You have staged changes that haven't been applied.",
+      detail: "Closing discards them.",
+    });
+    if (choice === 0) event.preventDefault();
+  });
+
   // Links open in the system browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);

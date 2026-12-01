@@ -168,3 +168,15 @@ export function connectionSubtitle(connection: Pick<ConnectionSummary, "options"
   const database = text("database");
   return `${user ? `${user}@` : ""}${host}${port ? `:${port}` : ""}${database ? `/${database}` : ""}`;
 }
+
+/**
+ * Whether saving `patch` changes how the connection connects, which closes
+ * its open session (the main process makes the same check). Renaming and
+ * recolouring don't.
+ */
+export function changesConnection(existing: ConnectionSummary, patch: ConnectionPatch): boolean {
+  if (patch.password !== undefined) return true;
+  if (patch.engine !== undefined && patch.engine !== existing.engine) return true;
+  if (patch.readOnly !== undefined && patch.readOnly !== existing.readOnly) return true;
+  return patch.options !== undefined && JSON.stringify(patch.options) !== JSON.stringify(existing.options);
+}

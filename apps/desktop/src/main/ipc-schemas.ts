@@ -45,6 +45,8 @@ export const changeSetSchema = z
   })
   .refine((c) => (c.deletes?.length ?? 0) + (c.updates?.length ?? 0) + (c.inserts?.length ?? 0) > 0, "There are no changes to apply.") satisfies z.ZodType<ChangeSet>;
 
+export const runQueryOptionsSchema = z.strictObject({ confirmed: z.boolean().optional() }).optional();
+
 export const queryTextSchema = z.string().min(1, "The query is empty.").max(1_000_000);
 
 export const connectionTestInputSchema = z.strictObject({

@@ -18,6 +18,7 @@ import {
   type ReadOptions,
   type RecordKey,
   type ResultSet,
+  type StatementAnalysis,
   type WriteResult,
 } from "@tessera/core";
 import { seedDatabases, type Table } from "./seed.js";
@@ -141,6 +142,15 @@ export class MemoryAdapter implements DatabaseAdapter {
     const before = table.rows.length;
     table.rows = table.rows.filter((row) => !keys.some((key) => sameKey(row, key)));
     return { affected: before - table.rows.length };
+  }
+
+  /** Everything the memory adapter's query language does is a read. */
+  analyzeQuery(text: string): StatementAnalysis[] {
+    return text
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => ({ text: s, command: s.split(/\s+/)[0]!.toUpperCase(), kind: "read" as const }));
   }
 
   async runQuery(text: string, operation?: OperationOptions): Promise<ResultSet> {

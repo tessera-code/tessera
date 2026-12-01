@@ -61,7 +61,13 @@ export interface TesseraApi {
     insert(connectionId: string, target: ObjectRef, records: DataRecord[]): Promise<WriteResult>;
     update(connectionId: string, target: ObjectRef, key: RecordKey, changes: DataRecord): Promise<WriteResult>;
     delete(connectionId: string, target: ObjectRef, keys: RecordKey[]): Promise<WriteResult>;
-    runQuery(connectionId: string, text: string, requestId?: string): Promise<ResultSet>;
+    /**
+     * Runs query text. On read-only connections, statements that would change
+     * data are refused (code `read-only`). Destructive statements (DELETE
+     * without WHERE, DROP, TRUNCATE, …) fail with `confirmation-required`
+     * until the user confirms and the call is repeated with `confirmed: true`.
+     */
+    runQuery(connectionId: string, text: string, requestId?: string, options?: RunQueryOptions): Promise<ResultSet>;
     /**
      * The statements applying `changes` would run, for review; `null` when the
      * engine can't show them (the UI then lists the changes itself).
@@ -152,6 +158,11 @@ export interface SessionInfo {
   engine: EngineId;
   capabilities: AdapterCapabilities;
   readOnly: boolean;
+}
+
+export interface RunQueryOptions {
+  /** The user confirmed the destructive statements listed by a `confirmation-required` error. */
+  confirmed?: boolean;
 }
 
 export interface ChangeFailure {

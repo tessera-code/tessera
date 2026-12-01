@@ -67,6 +67,9 @@ macOS builds run on `main` only, because macOS runners are scarce.
    permission denied, constraint violations, ...).
 4. Honour the `AbortSignal` passed to `read` and `runQuery`, so cancelling stops the work on
    the server too.
+   Implement `analyzeQuery` (SQL adapters can use `analyzeSql` from core): it keeps read-only
+   connections read-only and makes destructive statements ask first. Where the engine has
+   read-only sessions, open them for read-only connections too.
 5. Add a setup file for the shared contract test suite, which runs against a real database
    in Docker. See [tests/integration](tests/integration/README.md).
 6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts`. Add the adapter package

@@ -28,6 +28,8 @@ export interface ContractFixture {
     invalid: string;
     /** Runs for at least 5 seconds unless cancelled. */
     slow: string;
+    /** A statement that would wipe the contract table, if the engine has one (e.g. DELETE without WHERE). */
+    destructive?: string;
   };
   /** A password the server must reject with `auth-failed`. Omit if the engine has no authentication. */
   wrongSecret?: string;
@@ -311,6 +313,16 @@ export function defineAdapterContract(
         const rows = result.results.find((r) => r.records.length > 0);
         expect(rows?.records).toHaveLength(CONTRACT_ROWS.length);
         expect(rows?.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "score"]));
+      });
+
+      it("analyses queries when it can: reads are reads, destructive statements are flagged", (ctx) => {
+        if (!adapter.analyzeQuery) return ctx.skip();
+        expect(adapter.analyzeQuery(fixture.queries.selectAll).map((s) => s.kind)).toEqual(["read"]);
+        if (fixture.queries.destructive) {
+          const [statement] = adapter.analyzeQuery(fixture.queries.destructive);
+          expect(statement?.kind).toBe("write");
+          expect(statement?.destructive).toEqual(expect.any(String));
+        }
       });
 
       it("reports a bad query as query-failed", async () => {

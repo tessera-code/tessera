@@ -18,6 +18,7 @@ import {
   recordKeysSchema,
   recordsSchema,
   requestIdSchema,
+  runQueryOptionsSchema,
 } from "./ipc-schemas";
 import type { SessionManager } from "./sessions/session-manager";
 
@@ -108,8 +109,8 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
   handle(IpcChannel.dbDelete, [id, objectRefSchema, recordKeysSchema], (connectionId, target, keys) =>
     sessions.delete(connectionId, target, keys),
   );
-  handle(IpcChannel.dbRunQuery, [id, queryTextSchema, optionalRequestIdSchema], (connectionId, text, requestId) =>
-    sessions.runQuery(connectionId, text, requestId),
+  handle(IpcChannel.dbRunQuery, [id, queryTextSchema, optionalRequestIdSchema, runQueryOptionsSchema], (connectionId, text, requestId, options) =>
+    sessions.runQuery(connectionId, text, requestId, options?.confirmed === true),
   );
   handle(IpcChannel.dbPreviewChanges, [id, objectRefSchema, changeSetSchema], (connectionId, target, changes) =>
     sessions.previewChanges(connectionId, target, changes),

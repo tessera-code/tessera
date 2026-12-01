@@ -18,6 +18,11 @@ export interface PostgresSettings {
    * password is never sent unencrypted over a network by default.
    */
   sslMode: SslMode;
+  /**
+   * From the connection's read-only switch: every session starts with
+   * `default_transaction_read_only = on`, so the server itself refuses writes.
+   */
+  readOnly: boolean;
 }
 
 /** The connection form. Empty fields fall back to the defaults in `parseSettings`. */
@@ -63,7 +68,7 @@ export function parseSettings(config: ConnectionConfig): PostgresSettings {
   if (!SSL_MODES.includes(sslMode as SslMode)) {
     throw new TesseraError("invalid-input", `SSL mode must be one of: ${SSL_MODES.join(", ")}.`);
   }
-  return { host, port, database, user, sslMode: sslMode as SslMode };
+  return { host, port, database, user, sslMode: sslMode as SslMode, readOnly: config.readOnly };
 }
 
 /** node-postgres settings for one database on the server. */
@@ -81,6 +86,7 @@ export function poolConfig(settings: PostgresSettings, secret: string | undefine
           ? { rejectUnauthorized: false }
           : { rejectUnauthorized: true },
     application_name: "Tessera",
+    ...(settings.readOnly ? { options: "-c default_transaction_read_only=on" } : {}),
     connectionTimeoutMillis: 15_000,
     idleTimeoutMillis: 60_000,
     max: 4,

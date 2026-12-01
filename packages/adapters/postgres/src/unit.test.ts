@@ -22,6 +22,7 @@ describe("settings", () => {
       database: "postgres",
       user: "postgres",
       sslMode: "disable",
+      readOnly: false,
     });
     expect(parseSettings(config({ host: "db.example.com" })).sslMode).toBe("require");
     expect(parseSettings(config({ host: "db.example.com", sslMode: "disable" })).sslMode).toBe("disable");
@@ -39,6 +40,12 @@ describe("settings", () => {
     expect(poolConfig({ ...base, sslMode: "require" }, "pw", "db").ssl).toEqual({ rejectUnauthorized: false });
     expect(poolConfig({ ...base, sslMode: "verify-full" }, "pw", "db").ssl).toEqual({ rejectUnauthorized: true });
   });
+
+  it("starts read-only sessions for read-only connections", () => {
+    const base = parseSettings(config({ host: "h" }));
+    expect(poolConfig(base, "pw", "db").options).toBeUndefined();
+    expect(poolConfig({ ...base, readOnly: true }, "pw", "db").options).toBe("-c default_transaction_read_only=on");
+  });
 });
 
 describe("mapPgError", () => {
@@ -53,6 +60,7 @@ describe("mapPgError", () => {
     ["23503", "constraint-violation", /foreign key/],
     ["22P02", "invalid-input", /doesn't fit/],
     ["57014", "cancelled", /cancelled/],
+    ["25006", "read-only", /read-only/],
     ["08006", "unreachable", /lost/],
     ["42601", "query-failed", /pg says 42601/],
   ])("maps SQLSTATE %s to %s", (code, expected, message) => {
