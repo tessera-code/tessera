@@ -67,8 +67,10 @@ macOS builds run on `main` only, because macOS runners are scarce.
    the server too.
 5. Add a setup file for the shared contract test suite, which runs against a real database
    in Docker. See [tests/integration](tests/integration/README.md).
-6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts` and add the package to
-   the desktop app's dependencies.
+6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts`. Add the adapter package
+   **and its database driver** (e.g. `pg`) to the desktop app's dependencies: the build bundles
+   `@tessera/*` source but keeps drivers as regular modules, and the packaged app only ships the
+   desktop app's dependencies.
 
 ## Decisions
 

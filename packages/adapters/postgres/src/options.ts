@@ -1,0 +1,67 @@
+import type { PoolConfig } from "pg";
+import { TesseraError, type ConnectionConfig } from "@tessera/core";
+
+export type SslMode = "disable" | "require" | "verify-full";
+
+/** The connection options this adapter understands (`ConnectionConfig.options`). */
+export interface PostgresSettings {
+  host: string;
+  port: number;
+  /** The database to connect to first; other databases on the server open on demand. */
+  database: string;
+  user: string;
+  /**
+   * - `disable`: no TLS.
+   * - `require`: TLS, without checking the certificate (like libpq's `require`).
+   * - `verify-full`: TLS, and the certificate must be valid for the host.
+   * Defaults to `disable` for localhost and `require` everywhere else, so a
+   * password is never sent unencrypted over a network by default.
+   */
+  sslMode: SslMode;
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+const SSL_MODES: readonly SslMode[] = ["disable", "require", "verify-full"];
+
+export function parseSettings(config: ConnectionConfig): PostgresSettings {
+  const o = config.options;
+  const host = typeof o["host"] === "string" ? o["host"].trim() : "";
+  if (!host) throw new TesseraError("invalid-input", "Enter the server's host name.");
+
+  const port = o["port"] === undefined || o["port"] === "" ? 5432 : Number(o["port"]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new TesseraError("invalid-input", "The port must be a number from 1 to 65535.");
+
+  const database = typeof o["database"] === "string" && o["database"].trim() ? o["database"].trim() : "postgres";
+  const user = typeof o["user"] === "string" && o["user"].trim() ? o["user"].trim() : "postgres";
+
+  const sslMode = o["sslMode"] ?? (LOCAL_HOSTS.has(host.toLowerCase()) ? "disable" : "require");
+  if (!SSL_MODES.includes(sslMode as SslMode)) {
+    throw new TesseraError("invalid-input", `SSL mode must be one of: ${SSL_MODES.join(", ")}.`);
+  }
+  return { host, port, database, user, sslMode: sslMode as SslMode };
+}
+
+/** node-postgres settings for one database on the server. */
+export function poolConfig(settings: PostgresSettings, secret: string | undefined, database: string): PoolConfig {
+  return {
+    host: settings.host,
+    port: settings.port,
+    database,
+    user: settings.user,
+    ...(secret === undefined ? {} : { password: secret }),
+    ssl:
+      settings.sslMode === "disable"
+        ? false
+        : settings.sslMode === "require"
+          ? { rejectUnauthorized: false }
+          : { rejectUnauthorized: true },
+    application_name: "Tessera",
+    connectionTimeoutMillis: 15_000,
+    idleTimeoutMillis: 60_000,
+    max: 4,
+  };
+}
+
+export function describeServer(settings: PostgresSettings): string {
+  return `${settings.host}:${settings.port}`;
+}

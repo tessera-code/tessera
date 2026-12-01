@@ -235,6 +235,42 @@ export function defineAdapterContract(
       });
     });
 
+    describe("transactions", () => {
+      it("offers applyChanges exactly when it declares transactions", () => {
+        expect(typeof adapter.applyChanges === "function").toBe(adapter.capabilities.transactions);
+      });
+
+      it("applies deletes, then updates, then inserts together", async (ctx) => {
+        if (!adapter.applyChanges) return ctx.skip();
+        const result = await adapter.applyChanges(target(), {
+          deletes: [{ id: 1 }],
+          updates: [{ key: { id: 2 }, changes: { name: "two" } }],
+          inserts: [{ ...NEW_ROW }, { id: 1, name: "reinserted", score: null }],
+        });
+        expect(result).toEqual({ deleted: 1, updated: 1, inserted: 2 });
+        const rows = await readAll({ filters: [{ field: "id", op: "lte", value: 2 }], sort: [{ field: "id", direction: "asc" }] });
+        expect(rows.map(({ id, name }) => ({ id, name }))).toEqual([
+          { id: 1, name: "reinserted" },
+          { id: 2, name: "two" },
+        ]);
+      });
+
+      it("changes nothing when any part fails", async (ctx) => {
+        if (!adapter.applyChanges) return ctx.skip();
+        await expectCode(
+          adapter.applyChanges(target(), {
+            deletes: [{ id: 3 }],
+            updates: [{ key: { id: 4 }, changes: { name: "changed" } }],
+            inserts: [{ id: 5, name: "duplicate", score: 1.5 }],
+          }),
+          "constraint-violation",
+        );
+        expect(await idsMatching({ field: "id", op: "eq", value: 3 })).toEqual([3]);
+        const [row4] = await readAll({ filters: [{ field: "id", op: "eq", value: 4 }] });
+        expect(row4?.["name"]).toBe("name-004");
+      });
+    });
+
     describe("queries", () => {
       it("runs a query and returns its rows and fields", async () => {
         const result = await adapter.runQuery(fixture.queries.selectAll);

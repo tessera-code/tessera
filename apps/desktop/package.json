@@ -28,8 +28,10 @@
   },
   "dependencies": {
     "@tessera/adapter-memory": "workspace:*",
+    "@tessera/adapter-postgres": "workspace:*",
     "@tessera/core": "workspace:*",
     "electron-updater": "^6.8.11",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"

@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import type { ConnectionConfig } from "@tessera/core";
+import { mapPgError, type ErrorContext } from "./errors.js";
+import { parseSettings, poolConfig } from "./options.js";
+import { ident, keyCondition, orderClause, Params, whereClause } from "./sql.js";
+import { toJsonSafe } from "./values.js";
+
+const config = (options: ConnectionConfig["options"]): ConnectionConfig => ({
+  id: "00000000-0000-4000-8000-000000000000",
+  name: "x",
+  engine: "postgres",
+  options,
+  readOnly: false,
+});
+
+describe("settings", () => {
+  it("fills in defaults, with SSL required for remote hosts only", () => {
+    expect(parseSettings(config({ host: "localhost" }))).toEqual({
+      host: "localhost",
+      port: 5432,
+      database: "postgres",
+      user: "postgres",
+      sslMode: "disable",
+    });
+    expect(parseSettings(config({ host: "db.example.com" })).sslMode).toBe("require");
+    expect(parseSettings(config({ host: "db.example.com", sslMode: "disable" })).sslMode).toBe("disable");
+  });
+
+  it("rejects missing hosts, bad ports and unknown SSL modes", () => {
+    expect(() => parseSettings(config({}))).toThrow(/host/);
+    expect(() => parseSettings(config({ host: "h", port: 70000 }))).toThrow(/port/);
+    expect(() => parseSettings(config({ host: "h", sslMode: "prefer" }))).toThrow(/SSL mode/);
+  });
+
+  it("only verifies certificates in verify-full", () => {
+    const base = parseSettings(config({ host: "h" }));
+    expect(poolConfig({ ...base, sslMode: "disable" }, "pw", "db").ssl).toBe(false);
+    expect(poolConfig({ ...base, sslMode: "require" }, "pw", "db").ssl).toEqual({ rejectUnauthorized: false });
+    expect(poolConfig({ ...base, sslMode: "verify-full" }, "pw", "db").ssl).toEqual({ rejectUnauthorized: true });
+  });
+});
+
+describe("mapPgError", () => {
+  const ctx: ErrorContext = { operation: "write", server: "db:5432", user: "app", database: "shop" };
+  const pgError = (code: string, extra: object = {}) => Object.assign(new Error(`pg says ${code}`), { code, ...extra });
+
+  it.each([
+    ["28P01", "auth-failed", /Wrong user name or password for app on db:5432/],
+    ["3D000", "not-found", /"shop" doesn't exist/],
+    ["42501", "permission-denied", /permission/],
+    ["23505", "constraint-violation", /already exists/],
+    ["23503", "constraint-violation", /foreign key/],
+    ["22P02", "invalid-input", /doesn't fit/],
+    ["57014", "cancelled", /cancelled/],
+    ["08006", "unreachable", /lost/],
+    ["42601", "query-failed", /pg says 42601/],
+  ])("maps SQLSTATE %s to %s", (code, expected, message) => {
+    expect(mapPgError(pgError(code), ctx)).toMatchObject({ code: expected, message: expect.stringMatching(message) });
+  });
+
+  it("names the empty column for not-null violations", () => {
+    expect(mapPgError(pgError("23502", { column: "email" }), ctx)).toMatchObject({ message: '"email" can\'t be empty.' });
+  });
+
+  it("shows the server's message for query editor errors", () => {
+    const err = pgError("42601");
+    err.message = 'syntax error at or near "SELEKT"';
+    const mapped = mapPgError(err, { ...ctx, operation: "query" });
+    expect(mapped).toMatchObject({ code: "query-failed", message: 'syntax error at or near "SELEKT"' });
+    expect(mapped).toHaveProperty("detail", undefined);
+    const hinted = Object.assign(pgError("42883"), { hint: "You might need to add explicit type casts." });
+    expect(mapPgError(hinted, { ...ctx, operation: "query" })).toMatchObject({ detail: "You might need to add explicit type casts." });
+  });
+
+  it("handles network errors and pg's own errors", () => {
+    expect(mapPgError(Object.assign(new Error("x"), { code: "ECONNREFUSED" }), ctx)).toMatchObject({ code: "unreachable" });
+    expect(mapPgError(new Error("Connection terminated due to connection timeout"), ctx)).toMatchObject({ code: "timeout" });
+    expect(mapPgError(new Error("The server does not support SSL connections"), ctx)).toMatchObject({ code: "unreachable" });
+    const unknown = new Error("something else");
+    expect(mapPgError(unknown, ctx)).toBe(unknown);
+  });
+});
+
+describe("SQL building", () => {
+  it("quotes identifiers", () => {
+    expect(ident('we"ird')).toBe('"we""ird"');
+  });
+
+  it("builds WHERE clauses with parameters only", () => {
+    const params = new Params();
+    const sql = whereClause(
+      [
+        { field: "id", op: "gt", value: 5 },
+        { field: "name", op: "contains", value: "50%_off\\" },
+        { field: "x", op: "eq", value: null },
+        { field: "y", op: "neq", value: 1 },
+      ],
+      params,
+    );
+    expect(sql).toBe(` WHERE "id" > $1 AND "name"::text ILIKE $2 ESCAPE '\\' AND "x" IS NULL AND "y" IS DISTINCT FROM $3`);
+    expect(params.values).toEqual([5, "%50\\%\\_off\\\\%", 1]);
+  });
+
+  it("orders by the requested sort, else the key, else the fallback", () => {
+    expect(orderClause([{ field: "a", direction: "desc" }], ["id"], "ctid")).toBe(' ORDER BY "a" DESC');
+    expect(orderClause(undefined, ["a", "b"], "ctid")).toBe(' ORDER BY "a" ASC, "b" ASC');
+    expect(orderClause([], [], "ctid")).toBe(" ORDER BY ctid");
+  });
+
+  it("matches keys, including null parts", () => {
+    const params = new Params();
+    expect(keyCondition({ a: 1, b: null }, params)).toBe('"a" = $1 AND "b" IS NULL');
+    expect(() => keyCondition({}, params)).toThrow(/empty/);
+  });
+});
+
+describe("toJsonSafe", () => {
+  it("converts values JSON can't hold", () => {
+    expect(
+      toJsonSafe({ d: new Date("2026-01-01T00:00:00.000Z"), b: Buffer.from([1, 255]), n: 10n, nested: [{ ok: true }] }),
+    ).toEqual({ d: "2026-01-01T00:00:00.000Z", b: "\\x01ff", n: "10", nested: [{ ok: true }] });
+  });
+});

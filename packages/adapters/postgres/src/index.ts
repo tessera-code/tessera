@@ -1,0 +1,535 @@
+import pg, { type Pool, type PoolClient, type QueryResult } from "pg";
+import {
+  CancelledError,
+  TesseraError,
+  throwIfCancelled,
+  type AdapterCapabilities,
+  type AdapterFactory,
+  type ChangeSet,
+  type ChangeSetResult,
+  type ConnectionConfig,
+  type DatabaseAdapter,
+  type DataRecord,
+  type FieldInfo,
+  type IndexInfo,
+  type Namespace,
+  type ObjectInfo,
+  type ObjectRef,
+  type OperationOptions,
+  type Page,
+  type ReadOptions,
+  type RecordKey,
+  type ResultSet,
+  type StatementResult,
+  type WriteResult,
+} from "@tessera/core";
+import { mapPgError, type ErrorContext } from "./errors.js";
+import { describeServer, parseSettings, poolConfig, type PostgresSettings } from "./options.js";
+import { assertColumns, ident, keyCondition, orderClause, Params, qualified, whereClause } from "./sql.js";
+import { toJsonSafe, typeParsers } from "./values.js";
+
+/** Largest page `read` returns, whatever the caller asks for. */
+export const MAX_PAGE_SIZE = 1000;
+/** Rows kept per statement in `runQuery`; the rest are dropped and the result is marked truncated. */
+export const MAX_QUERY_ROWS = 10_000;
+/** Keys per DELETE statement. */
+const DELETE_BATCH = 500;
+
+const capabilities: AdapterCapabilities = {
+  model: "relational",
+  queryLanguage: "sql",
+  transactions: true,
+  schemas: true,
+};
+
+type Queryable = Pool | PoolClient | pg.Client;
+
+/** What `describe` and the read/write paths need to know about a table. */
+interface TableInfo {
+  oid: number;
+  kind: "table" | "view";
+  fields: FieldInfo[];
+  keyFields: string[];
+  columns: Set<string>;
+  approximateCount?: number;
+}
+
+interface State {
+  config: ConnectionConfig;
+  secret: string | undefined;
+  settings: PostgresSettings;
+  /** One small pool per database on the server, opened on first use. */
+  pools: Map<string, Pool>;
+  /**
+   * The query editor's own connection, kept open so that BEGIN / COMMIT
+   * across several runs behave like psql.
+   */
+  queryClient?: Promise<pg.Client>;
+  typeNames?: Promise<Map<number, string>>;
+}
+
+/**
+ * PostgreSQL. Object paths are `[database, schema, table]`; databases other
+ * than the configured one are opened on demand.
+ *
+ * Connection options: `host`, `port` (5432), `database` ("postgres"),
+ * `user` ("postgres"), `sslMode` (see `PostgresSettings`).
+ */
+export class PostgresAdapter implements DatabaseAdapter {
+  readonly engine = "postgres" as const;
+  readonly capabilities = capabilities;
+  private state: State | undefined;
+
+  async connect(config: ConnectionConfig, secret?: string): Promise<void> {
+    const settings = parseSettings(config);
+    const state: State = { config, secret, settings, pools: new Map() };
+    const ctx = this.context(state, "connect", settings.database);
+    try {
+      await this.poolFor(state, settings.database).query("SELECT 1");
+    } catch (err) {
+      await endPools(state);
+      throw mapPgError(err, ctx);
+    }
+    this.state = state;
+  }
+
+  async disconnect(): Promise<void> {
+    const state = this.state;
+    this.state = undefined;
+    if (state) await endPools(state);
+  }
+
+  async ping(): Promise<void> {
+    const state = this.connected();
+    await this.run(state, "browse", state.settings.database, (q) => q.query("SELECT 1"));
+  }
+
+  async listNamespaces(parent?: ObjectRef): Promise<Namespace[]> {
+    const state = this.connected();
+    if (!parent) {
+      try {
+        const { rows } = await this.poolFor(state, state.settings.database).query<{ datname: string }>(
+          "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname",
+        );
+        return rows.map((r) => ({ path: [r.datname], kind: "database", hasChildren: true }));
+      } catch {
+        // Some hosted servers hide pg_database; show the configured database only.
+        return [{ path: [state.settings.database], kind: "database", hasChildren: true }];
+      }
+    }
+
+    const [database, schema, ...rest] = parent.path;
+    if (parent.kind === "database" && database && schema === undefined) {
+      return this.run(state, "browse", database, async (q) => {
+        const { rows } = await q.query<{ nspname: string }>(
+          `SELECT nspname FROM pg_namespace
+           WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'
+           ORDER BY nspname`,
+        );
+        return rows.map((r) => ({ path: [database, r.nspname], kind: "schema", hasChildren: true }));
+      });
+    }
+    if (parent.kind === "schema" && database && schema && rest.length === 0) {
+      return this.run(state, "browse", database, async (q) => {
+        const { rows } = await q.query<{ relname: string; relkind: string }>(
+          `SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
+           ORDER BY c.relname`,
+          [schema],
+        );
+        return rows.map((r) => ({
+          path: [database, schema, r.relname],
+          kind: r.relkind === "v" || r.relkind === "m" ? "view" : "table",
+          hasChildren: false,
+        }));
+      });
+    }
+    return [];
+  }
+
+  async describe(target: ObjectRef): Promise<ObjectInfo> {
+    const state = this.connected();
+    const [database] = splitTable(target);
+    return this.run(state, "browse", database, async (q) => {
+      const info = await tableInfo(q, target);
+      const { rows } = await q.query<{ name: string; unique: boolean; primary: boolean; fields: string[] }>(
+        `SELECT ic.relname AS name, i.indisunique AS unique, i.indisprimary AS primary,
+                ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, true) FROM generate_series(1, i.indnkeyatts) AS k ORDER BY k) AS fields
+         FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
+         WHERE i.indrelid = $1 ORDER BY i.indisprimary DESC, ic.relname`,
+        [info.oid],
+      );
+      const indexes: IndexInfo[] = rows.map((r) => ({ name: r.name, fields: r.fields, unique: r.unique, primary: r.primary }));
+      return {
+        ref: target,
+        fields: info.fields,
+        keyFields: info.keyFields,
+        ...(info.approximateCount === undefined ? {} : { approximateCount: info.approximateCount }),
+        indexes,
+      };
+    });
+  }
+
+  async read(target: ObjectRef, options: ReadOptions, operation?: OperationOptions): Promise<Page> {
+    const state = this.connected();
+    const [database, schema, table] = splitTable(target);
+    return this.run(
+      state,
+      "read",
+      database,
+      async (q) => {
+        const info = await tableInfo(q, target);
+        assertColumns([...(options.filters ?? []), ...(options.sort ?? [])].map((x) => x.field), info.columns);
+
+        const offset = parseCursor(options.cursor);
+        const limit = Math.min(Math.max(1, Math.floor(options.limit)), MAX_PAGE_SIZE);
+        const params = new Params();
+        // Views have no ctid; ordering by every column keeps paging stable for distinct rows.
+        const fallback = info.kind === "view" ? info.fields.map((_, i) => String(i + 1)).join(", ") : "ctid";
+        const sql =
+          `SELECT * FROM ${qualified(schema, table)}` +
+          whereClause(options.filters, params) +
+          orderClause(options.sort, info.keyFields, fallback) +
+          ` LIMIT ${params.add(limit + 1)} OFFSET ${params.add(offset)}`;
+        const { rows } = await q.query(sql, params.values);
+
+        const records = rows.slice(0, limit).map((r) => toJsonSafe(r) as DataRecord);
+        const page: Page = { records, fields: info.fields };
+        if (rows.length > limit) page.nextCursor = String(offset + limit);
+        return page;
+      },
+      operation?.signal,
+    );
+  }
+
+  async insert(target: ObjectRef, records: DataRecord[]): Promise<WriteResult> {
+    const state = this.connected();
+    const [database] = splitTable(target);
+    return this.run(state, "write", database, async (q) => ({ affected: await insertRows(q, target, await tableInfo(q, target), records) }));
+  }
+
+  async update(target: ObjectRef, key: RecordKey, changes: DataRecord): Promise<WriteResult> {
+    const state = this.connected();
+    const [database] = splitTable(target);
+    return this.run(state, "write", database, async (q) => ({
+      affected: await updateRow(q, target, await tableInfo(q, target), key, changes),
+    }));
+  }
+
+  async delete(target: ObjectRef, keys: RecordKey[]): Promise<WriteResult> {
+    const state = this.connected();
+    const [database] = splitTable(target);
+    return this.run(state, "write", database, async (q) => {
+      const info = await tableInfo(q, target);
+      return { affected: await inTransaction(q, () => deleteRows(q, target, info, keys)) };
+    });
+  }
+
+  async applyChanges(target: ObjectRef, changes: ChangeSet): Promise<ChangeSetResult> {
+    const state = this.connected();
+    const [database] = splitTable(target);
+    return this.run(state, "write", database, async (q) => {
+      const info = await tableInfo(q, target);
+      return inTransaction(q, async () => {
+        const deleted = changes.deletes?.length ? await deleteRows(q, target, info, changes.deletes) : 0;
+        let updated = 0;
+        for (const { key, changes: fields } of changes.updates ?? []) updated += await updateRow(q, target, info, key, fields);
+        const inserted = changes.inserts?.length ? await insertRows(q, target, info, changes.inserts) : 0;
+        return { deleted, updated, inserted };
+      });
+    });
+  }
+
+  async runQuery(text: string, operation?: OperationOptions): Promise<ResultSet> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const ctx = this.context(state, "query", state.settings.database);
+    const started = performance.now();
+
+    let client: pg.Client;
+    try {
+      client = await this.queryClient(state);
+    } catch (err) {
+      throw mapPgError(err, ctx);
+    }
+    const typeNames = await this.typeNames(state).catch(() => new Map<number, string>());
+
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      void cancelBackend(state, client);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const raw = (await client.query({ text, rowMode: "array" })) as unknown as QueryResult<unknown[]> | QueryResult<unknown[]>[];
+      const results = (Array.isArray(raw) ? raw : [raw]).map((r) => statementResult(r, typeNames));
+      return { results, durationMs: Math.round(performance.now() - started) };
+    } catch (err) {
+      if (cancelled) throw new CancelledError();
+      throw mapPgError(err, ctx);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  // --- internals ---
+
+  private connected(): State {
+    if (!this.state) throw new TesseraError("not-connected", "Not connected.");
+    return this.state;
+  }
+
+  private context(state: State, operation: ErrorContext["operation"], database: string): ErrorContext {
+    return { operation, server: describeServer(state.settings), user: state.settings.user, database };
+  }
+
+  private poolFor(state: State, database: string): Pool {
+    let pool = state.pools.get(database);
+    if (!pool) {
+      pool = new pg.Pool({ ...poolConfig(state.settings, state.secret, database), types: typeParsers });
+      // Idle connections dropped by the server must not crash the app; the next query reconnects.
+      pool.on("error", () => undefined);
+      state.pools.set(database, pool);
+    }
+    return pool;
+  }
+
+  /**
+   * Runs `work` on a connection to `database`, mapping errors. With a signal,
+   * aborting cancels the statement on the server (pg_cancel_backend).
+   */
+  private async run<T>(
+    state: State,
+    operation: ErrorContext["operation"],
+    database: string,
+    work: (q: Queryable) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    throwIfCancelled(signal);
+    const ctx = this.context(state, operation, database);
+    let client: PoolClient;
+    try {
+      client = await this.poolFor(state, database).connect();
+    } catch (err) {
+      throw mapPgError(err, ctx);
+    }
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      void cancelBackend(state, client);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      return await work(client);
+    } catch (err) {
+      if (cancelled) throw new CancelledError();
+      throw mapPgError(err, ctx);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      // A connection whose statement was cancelled may be mid-protocol; don't reuse it.
+      client.release(cancelled);
+    }
+  }
+
+  private queryClient(state: State): Promise<pg.Client> {
+    if (!state.queryClient) {
+      const client = new pg.Client({ ...poolConfig(state.settings, state.secret, state.settings.database), types: typeParsers });
+      const forget = () => {
+        if (state.queryClient === pending) delete state.queryClient;
+      };
+      client.on("error", forget);
+      client.on("end", forget);
+      const pending: Promise<pg.Client> = client.connect().then(
+        () => client,
+        (err: unknown) => {
+          forget();
+          throw err;
+        },
+      );
+      state.queryClient = pending;
+    }
+    return state.queryClient;
+  }
+
+  private typeNames(state: State): Promise<Map<number, string>> {
+    state.typeNames ??= this.poolFor(state, state.settings.database)
+      .query<{ oid: number; name: string }>("SELECT oid::int AS oid, format_type(oid, NULL) AS name FROM pg_type")
+      .then(({ rows }) => new Map(rows.map((r) => [r.oid, r.name])));
+    return state.typeNames;
+  }
+}
+
+const factory: AdapterFactory = {
+  engine: "postgres",
+  displayName: "PostgreSQL",
+  capabilities,
+  create: () => new PostgresAdapter(),
+};
+export default factory;
+
+// --- helpers ---
+
+async function endPools(state: State): Promise<void> {
+  const queryClient = state.queryClient;
+  delete state.queryClient;
+  await Promise.all([
+    ...[...state.pools.values()].map((p) => p.end().catch(() => undefined)),
+    queryClient?.then((c) => c.end()).catch(() => undefined),
+  ]);
+  state.pools.clear();
+}
+
+/** Asks the server to stop the statement running on `client`, over a separate short-lived connection. */
+async function cancelBackend(state: State, client: Queryable): Promise<void> {
+  const pid = (client as unknown as { processID?: number }).processID;
+  if (!pid) return;
+  const canceller = new pg.Client(poolConfig(state.settings, state.secret, state.settings.database));
+  try {
+    await canceller.connect();
+    await canceller.query("SELECT pg_cancel_backend($1)", [pid]);
+  } catch {
+    // Best effort: the session manager has already reported the call as cancelled.
+  } finally {
+    await canceller.end().catch(() => undefined);
+  }
+}
+
+function splitTable(target: ObjectRef): [database: string, schema: string, table: string] {
+  const [database, schema, table, ...rest] = target.path;
+  if (!database || !schema || !table || rest.length > 0 || (target.kind !== "table" && target.kind !== "view")) {
+    throw new TesseraError("invalid-input", "Expected a table or view path: database, schema, table.");
+  }
+  return [database, schema, table];
+}
+
+function parseCursor(cursor: string | undefined): number {
+  if (cursor === undefined) return 0;
+  const offset = Number(cursor);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new TesseraError("invalid-input", "Invalid page cursor.");
+  return offset;
+}
+
+async function tableInfo(q: Queryable, target: ObjectRef): Promise<TableInfo> {
+  const [, schema, table] = splitTable(target);
+  const { rows } = await q.query<{
+    oid: number;
+    relkind: string;
+    reltuples: number;
+    name: string;
+    type: string;
+    nullable: boolean;
+    pk_ord: number | null;
+  }>(
+    `SELECT c.oid::int AS oid, c.relkind, c.reltuples, a.attname AS name,
+            format_type(a.atttypid, a.atttypmod) AS type, NOT a.attnotnull AS nullable,
+            (SELECT k.ord FROM pg_index i, unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+             WHERE i.indrelid = c.oid AND i.indisprimary AND k.attnum = a.attnum) AS pk_ord
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+     WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+     ORDER BY a.attnum`,
+    [schema, table],
+  );
+  const first = rows[0];
+  if (!first) throw new TesseraError("not-found", `"${schema}.${table}" doesn't exist.`);
+
+  const fields: FieldInfo[] = rows.map((r) => ({ name: r.name, type: r.type, nullable: r.nullable, isPrimaryKey: r.pk_ord !== null }));
+  const keyFields = rows
+    .filter((r) => r.pk_ord !== null)
+    .sort((a, b) => a.pk_ord! - b.pk_ord!)
+    .map((r) => r.name);
+  const isView = first.relkind === "v" || first.relkind === "m";
+  const counted = (first.relkind === "r" || first.relkind === "p" || first.relkind === "m") && first.reltuples >= 0;
+  return {
+    oid: first.oid,
+    kind: isView ? "view" : "table",
+    fields,
+    keyFields,
+    columns: new Set(fields.map((f) => f.name)),
+    ...(counted ? { approximateCount: Math.round(first.reltuples) } : {}),
+  };
+}
+
+async function insertRows(q: Queryable, target: ObjectRef, info: TableInfo, records: DataRecord[]): Promise<number> {
+  if (records.length === 0) return 0;
+  const [, schema, table] = splitTable(target);
+  const used = new Set(records.flatMap((r) => Object.keys(r)));
+  assertColumns(used, info.columns);
+  const columns = info.fields.map((f) => f.name).filter((name) => used.has(name));
+  if (columns.length === 0) {
+    let count = 0;
+    for (let i = 0; i < records.length; i++) count += (await q.query(`INSERT INTO ${qualified(schema, table)} DEFAULT VALUES`)).rowCount ?? 0;
+    return count;
+  }
+  const params = new Params();
+  const values = records
+    .map((r) => `(${columns.map((c) => (Object.hasOwn(r, c) ? params.add(r[c]) : "DEFAULT")).join(", ")})`)
+    .join(", ");
+  const sql = `INSERT INTO ${qualified(schema, table)} (${columns.map(ident).join(", ")}) VALUES ${values}`;
+  return (await q.query(sql, params.values)).rowCount ?? 0;
+}
+
+async function updateRow(q: Queryable, target: ObjectRef, info: TableInfo, key: RecordKey, changes: DataRecord): Promise<number> {
+  const [, schema, table] = splitTable(target);
+  assertColumns([...Object.keys(key), ...Object.keys(changes)], info.columns);
+  const entries = Object.entries(changes);
+  if (entries.length === 0) return 0;
+  const params = new Params();
+  const set = entries.map(([field, value]) => `${ident(field)} = ${params.add(value)}`).join(", ");
+  const sql = `UPDATE ${qualified(schema, table)} SET ${set} WHERE ${keyCondition(key, params)}`;
+  return (await q.query(sql, params.values)).rowCount ?? 0;
+}
+
+async function deleteRows(q: Queryable, target: ObjectRef, info: TableInfo, keys: RecordKey[]): Promise<number> {
+  const [, schema, table] = splitTable(target);
+  assertColumns(new Set(keys.flatMap((k) => Object.keys(k))), info.columns);
+  let deleted = 0;
+  for (let i = 0; i < keys.length; i += DELETE_BATCH) {
+    const params = new Params();
+    const where = keys
+      .slice(i, i + DELETE_BATCH)
+      .map((k) => `(${keyCondition(k, params)})`)
+      .join(" OR ");
+    deleted += (await q.query(`DELETE FROM ${qualified(schema, table)} WHERE ${where}`, params.values)).rowCount ?? 0;
+  }
+  return deleted;
+}
+
+async function inTransaction<T>(q: Queryable, work: () => Promise<T>): Promise<T> {
+  await q.query("BEGIN");
+  try {
+    const result = await work();
+    await q.query("COMMIT");
+    return result;
+  } catch (err) {
+    await q.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  }
+}
+
+function statementResult(result: QueryResult<unknown[]>, typeNames: Map<number, string>): StatementResult {
+  if (!result.fields?.length) {
+    return { fields: [], records: [], ...(result.rowCount === null ? {} : { affected: result.rowCount }) };
+  }
+  // Result columns can repeat ("id" from two joined tables); keep them all as id, id_2, ...
+  const seen = new Map<string, number>();
+  const names = result.fields.map((f) => {
+    const n = (seen.get(f.name) ?? 0) + 1;
+    seen.set(f.name, n);
+    return n === 1 ? f.name : `${f.name}_${n}`;
+  });
+  const fields: FieldInfo[] = result.fields.map((f, i) => ({
+    name: names[i]!,
+    type: typeNames.get(f.dataTypeID) ?? String(f.dataTypeID),
+    nullable: true,
+    isPrimaryKey: false,
+  }));
+  const kept = result.rows.slice(0, MAX_QUERY_ROWS);
+  const records = kept.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i])])));
+  const out: StatementResult = { fields, records };
+  if (result.command !== "SELECT" && result.rowCount !== null) out.affected = result.rowCount;
+  if (result.rows.length > MAX_QUERY_ROWS) out.truncated = true;
+  return out;
+}
