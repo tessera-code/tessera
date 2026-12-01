@@ -63,6 +63,14 @@ export interface DatabaseAdapter {
    * do. Required when `capabilities.transactions` is true, absent otherwise.
    */
   applyChanges?(target: ObjectRef, changes: ChangeSet): Promise<ChangeSetResult>;
+
+  /**
+   * The statements `applyChanges` would run for `changes`, in order, for the
+   * user to review before applying. Values appear inline for reading; they are
+   * still sent as parameters when applied. Must not change any data. Optional:
+   * without it the UI lists the changes itself.
+   */
+  previewChanges?(target: ObjectRef, changes: ChangeSet): Promise<string[]>;
 }
 
 interface FieldBase {

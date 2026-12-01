@@ -1,6 +1,7 @@
 import pg, { type Pool, type PoolClient, type QueryResult } from "pg";
 import {
   CancelledError,
+  isTesseraError,
   TesseraError,
   throwIfCancelled,
   type AdapterCapabilities,
@@ -23,6 +24,7 @@ import {
   type StatementResult,
   type WriteResult,
 } from "@tessera/core";
+import { changeStatements, inlineSql, prepareValue } from "./changes.js";
 import { mapPgError, type ErrorContext } from "./errors.js";
 import { connectionFields, describeServer, parseSettings, poolConfig, type PostgresSettings } from "./options.js";
 import { assertColumns, ident, keyCondition, orderClause, Params, qualified, whereClause } from "./sql.js";
@@ -225,18 +227,52 @@ export class PostgresAdapter implements DatabaseAdapter {
     });
   }
 
+  /**
+   * Runs every change in one transaction. An update or delete that matches no
+   * row (someone else changed or deleted it) rolls everything back, as does
+   * any failing statement; the error names the change that failed.
+   */
   async applyChanges(target: ObjectRef, changes: ChangeSet): Promise<ChangeSetResult> {
     const state = this.connected();
-    const [database] = splitTable(target);
+    const [database, schema, table] = splitTable(target);
+    const ctx = this.context(state, "write", database);
     return this.run(state, "write", database, async (q) => {
       const info = await tableInfo(q, target);
+      const statements = changeStatements(schema, table, info, changes);
       return inTransaction(q, async () => {
-        const deleted = changes.deletes?.length ? await deleteRows(q, target, info, changes.deletes) : 0;
-        let updated = 0;
-        for (const { key, changes: fields } of changes.updates ?? []) updated += await updateRow(q, target, info, key, fields);
-        const inserted = changes.inserts?.length ? await insertRows(q, target, info, changes.inserts) : 0;
-        return { deleted, updated, inserted };
+        const result: ChangeSetResult = { deleted: 0, updated: 0, inserted: 0 };
+        for (const st of statements) {
+          let affected: number;
+          try {
+            affected = (await q.query(st.text, st.values)).rowCount ?? 0;
+          } catch (err) {
+            const mapped = mapPgError(err, ctx);
+            if (!isTesseraError(mapped)) throw mapped;
+            throw new TesseraError(mapped.code, `Couldn't ${st.kind} ${st.subject}: ${mapped.message}`, {
+              ...(mapped.detail ? { detail: mapped.detail } : {}),
+              cause: err,
+            });
+          }
+          if (affected === 0 && st.kind !== "insert") {
+            throw new TesseraError("not-found", `Couldn't ${st.kind} ${st.subject}: it no longer exists. It may have been changed or deleted elsewhere; reload and try again.`);
+          }
+          result[st.kind === "delete" ? "deleted" : st.kind === "update" ? "updated" : "inserted"] += affected;
+        }
+        return result;
       });
+    });
+  }
+
+  async previewChanges(target: ObjectRef, changes: ChangeSet): Promise<string[]> {
+    const state = this.connected();
+    const [database, schema, table] = splitTable(target);
+    return this.run(state, "read", database, async (q) => {
+      const info = await tableInfo(q, target);
+      return [
+        "BEGIN",
+        ...changeStatements(schema, table, info, changes).map((st) => `${inlineSql(st.text, st.values)};`),
+        "COMMIT",
+      ].map((line) => (line.endsWith(";") ? line : `${line};`));
     });
   }
 
@@ -467,7 +503,7 @@ async function insertRows(q: Queryable, target: ObjectRef, info: TableInfo, reco
   }
   const params = new Params();
   const values = records
-    .map((r) => `(${columns.map((c) => (Object.hasOwn(r, c) ? params.add(r[c]) : "DEFAULT")).join(", ")})`)
+    .map((r) => `(${columns.map((c) => (Object.hasOwn(r, c) ? params.add(prepareValue(info.fields, c, r[c])) : "DEFAULT")).join(", ")})`)
     .join(", ");
   const sql = `INSERT INTO ${qualified(schema, table)} (${columns.map(ident).join(", ")}) VALUES ${values}`;
   return (await q.query(sql, params.values)).rowCount ?? 0;
@@ -479,7 +515,7 @@ async function updateRow(q: Queryable, target: ObjectRef, info: TableInfo, key: 
   const entries = Object.entries(changes);
   if (entries.length === 0) return 0;
   const params = new Params();
-  const set = entries.map(([field, value]) => `${ident(field)} = ${params.add(value)}`).join(", ");
+  const set = entries.map(([field, value]) => `${ident(field)} = ${params.add(prepareValue(info.fields, field, value))}`).join(", ");
   const sql = `UPDATE ${qualified(schema, table)} SET ${set} WHERE ${keyCondition(key, params)}`;
   return (await q.query(sql, params.values)).rowCount ?? 0;
 }

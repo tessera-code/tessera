@@ -4,6 +4,7 @@ import { mapPgError, type ErrorContext } from "./errors.js";
 import { parseSettings, poolConfig } from "./options.js";
 import { ident, keyCondition, orderClause, Params, whereClause } from "./sql.js";
 import { toJsonSafe } from "./values.js";
+import { changeStatements, inlineSql, literal } from "./changes.js";
 
 const config = (options: ConnectionConfig["options"]): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000000",
@@ -119,5 +120,43 @@ describe("toJsonSafe", () => {
     expect(
       toJsonSafe({ d: new Date("2026-01-01T00:00:00.000Z"), b: Buffer.from([1, 255]), n: 10n, nested: [{ ok: true }] }),
     ).toEqual({ d: "2026-01-01T00:00:00.000Z", b: "\\x01ff", n: "10", nested: [{ ok: true }] });
+  });
+});
+
+describe("change statements", () => {
+  const info = {
+    fields: [
+      { name: "id", type: "integer", nullable: false, isPrimaryKey: true },
+      { name: "name", type: "text", nullable: true, isPrimaryKey: false },
+      { name: "doc", type: "jsonb", nullable: true, isPrimaryKey: false },
+    ],
+    columns: new Set(["id", "name", "doc"]),
+  };
+
+  it("builds deletes, then updates, then inserts, with parameters", () => {
+    const statements = changeStatements("s", "t", info, {
+      inserts: [{ id: 3, doc: ["a", 1] }, {}],
+      updates: [{ key: { id: 1 }, changes: { name: "x" } }],
+      deletes: [{ id: 2 }],
+    });
+    expect(statements.map((s) => [s.kind, s.text, s.values])).toEqual([
+      ["delete", 'DELETE FROM "s"."t" WHERE "id" = $1', [2]],
+      ["update", 'UPDATE "s"."t" SET "name" = $1 WHERE "id" = $2', ["x", 1]],
+      ["insert", 'INSERT INTO "s"."t" ("id", "doc") VALUES ($1, $2)', [3, '["a",1]']],
+      ["insert", 'INSERT INTO "s"."t" DEFAULT VALUES', []],
+    ]);
+    expect(statements[1]?.subject).toBe("the row with id = 1");
+    expect(statements[3]?.subject).toBe("new row 2");
+  });
+
+  it("rejects unknown columns", () => {
+    expect(() => changeStatements("s", "t", info, { updates: [{ key: { id: 1 }, changes: { nope: 1 } }] })).toThrow(/Unknown column "nope"/);
+  });
+
+  it("inlines values for previews, but not inside quoted names", () => {
+    expect(inlineSql(`UPDATE "a$1" SET "x" = $1, "y" = $2, "z" = $10 WHERE "id" = $3`, ["it's", null, true, 4, 5, 6, 7, 8, 9, 10.5])).toBe(
+      `UPDATE "a$1" SET "x" = 'it''s', "y" = NULL, "z" = 10.5 WHERE "id" = TRUE`,
+    );
+    expect(literal({ a: "'" })).toBe(`'{"a":"''"}'`);
   });
 });

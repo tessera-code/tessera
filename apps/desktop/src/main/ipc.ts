@@ -6,6 +6,7 @@ import type { AdapterRegistry } from "./adapters/registry";
 import { changesConnection, passwordSchema, type ConnectionService } from "./connections/connection-service";
 import { isTrustedUrl, wrapHandler, type ArgsOf } from "./ipc-handler";
 import {
+  changeSetSchema,
   connectionIdSchema,
   connectionTestInputSchema,
   dataRecordSchema,
@@ -109,6 +110,12 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
   );
   handle(IpcChannel.dbRunQuery, [id, queryTextSchema, optionalRequestIdSchema], (connectionId, text, requestId) =>
     sessions.runQuery(connectionId, text, requestId),
+  );
+  handle(IpcChannel.dbPreviewChanges, [id, objectRefSchema, changeSetSchema], (connectionId, target, changes) =>
+    sessions.previewChanges(connectionId, target, changes),
+  );
+  handle(IpcChannel.dbApplyChanges, [id, objectRefSchema, changeSetSchema], (connectionId, target, changes) =>
+    sessions.applyChanges(connectionId, target, changes),
   );
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
 }

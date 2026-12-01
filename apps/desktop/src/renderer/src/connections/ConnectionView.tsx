@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
-import { Button, Spinner } from "../components/ui";
+import { Button, Dialog, Spinner } from "../components/ui";
 import { Alert } from "./ConnectionForm";
 import { EngineBadge } from "./EngineBadge";
 import { connectionSubtitle } from "./form-model";
@@ -55,7 +55,7 @@ export function ConnectionView({
       </header>
 
       {status.state === "connected" ? (
-        <Workspace connection={c} />
+        <Workspace connection={c} engine={engine} />
       ) : (
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {status.state === "failed" && (
@@ -72,8 +72,19 @@ export function ConnectionView({
 }
 
 /** An open connection: the object tree beside tabs of opened objects. */
-function Workspace({ connection }: { connection: ConnectionSummary }) {
+function Workspace({ connection, engine }: { connection: ConnectionSummary; engine: EngineInfo | undefined }) {
   const [state, setState] = useState<Tabs>(noTabs);
+  // Staged edits per tab, so closing one with unapplied edits asks first.
+  const [dirty, setDirty] = useState<Record<string, number>>({});
+  const [confirmClose, setConfirmClose] = useState<string | null>(null);
+  const requestClose = (id: string) => {
+    if ((dirty[id] ?? 0) > 0) setConfirmClose(id);
+    else close(id);
+  };
+  const close = (id: string) => {
+    setState((s) => closeTab(s, id));
+    setDirty(({ [id]: _, ...rest }) => rest);
+  };
   const [notice, setNotice] = useState<string | null>(null);
   const database = connection.options["database"];
   const active = state.tabs.find((t) => t.id === state.active);
@@ -96,7 +107,7 @@ function Workspace({ connection }: { connection: ConnectionSummary }) {
       className="flex min-h-0 flex-1"
       onKeyDown={(e) => {
         const ctrl = e.ctrlKey || e.metaKey;
-        if (ctrl && e.key.toLowerCase() === "w" && state.active) setState((s) => closeTab(s, s.active!));
+        if (ctrl && e.key.toLowerCase() === "w" && state.active) requestClose(state.active);
         else if (ctrl && e.key === "Tab") setState((s) => cycle(s, e.shiftKey ? -1 : 1));
         else return;
         e.preventDefault();
@@ -115,7 +126,8 @@ function Workspace({ connection }: { connection: ConnectionSummary }) {
             tabs={state.tabs}
             active={state.active}
             onActivate={(id) => setState((s) => ({ ...s, active: id }))}
-            onClose={(id) => setState((s) => closeTab(s, id))}
+            onClose={requestClose}
+            dirty={dirty}
           />
         )}
         {/* Every open tab stays mounted, so switching back keeps its rows, sort and scroll position. */}
@@ -127,6 +139,9 @@ function Workspace({ connection }: { connection: ConnectionSummary }) {
               tab={tab.view}
               onTab={(view) => setState((s) => setView(s, tab.id, view))}
               onNotice={setNotice}
+              readOnly={connection.readOnly}
+              transactional={engine?.capabilities.transactions ?? false}
+              onDirtyChange={(n) => setDirty((d) => (d[tab.id] === n ? d : { ...d, [tab.id]: n }))}
             />
           </div>
         ))}
@@ -134,6 +149,27 @@ function Workspace({ connection }: { connection: ConnectionSummary }) {
           <p className="m-auto p-8 text-center text-sm text-muted">Pick a table on the left to see its data and structure.</p>
         )}
       </div>
+      {confirmClose && (
+        <Dialog title="Discard staged changes?" onClose={() => setConfirmClose(null)}>
+          <p className="text-sm text-muted">
+            {dirty[confirmClose] === 1 ? "1 change in this tab hasn't" : `${dirty[confirmClose]} changes in this tab haven't`} been applied. Closing the tab discards them.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button autoFocus onClick={() => setConfirmClose(null)}>
+              Keep editing
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                close(confirmClose);
+                setConfirmClose(null);
+              }}
+            >
+              Discard and close
+            </Button>
+          </div>
+        </Dialog>
+      )}
       <p role="status" aria-live="polite" className="pointer-events-none fixed bottom-10 left-1/2 z-50 -translate-x-1/2">
         {notice && <span className="rounded-md border border-border bg-panel px-3 py-1.5 text-sm shadow-lg">{notice}</span>}
       </p>
@@ -144,11 +180,13 @@ function Workspace({ connection }: { connection: ConnectionSummary }) {
 function TabBar({
   tabs,
   active,
+  dirty,
   onActivate,
   onClose,
 }: {
   tabs: Tab[];
   active: string | null;
+  dirty: Record<string, number>;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
 }) {
@@ -175,6 +213,9 @@ function TabBar({
             >
               <KindIcon kind={tab.target.kind} />
               <span className="max-w-48 truncate">{name}</span>
+              {(dirty[tab.id] ?? 0) > 0 && (
+                <span className="size-1.5 rounded-full bg-warning" role="img" aria-label="Has staged changes" title="Staged changes not applied yet" />
+              )}
             </button>
             <button
               type="button"

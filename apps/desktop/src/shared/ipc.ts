@@ -1,5 +1,7 @@
 import type {
   AdapterCapabilities,
+  ChangeSet,
+  ChangeSetResult,
   ConnectionConfig,
   ConnectionField,
   DataRecord,
@@ -60,6 +62,16 @@ export interface TesseraApi {
     update(connectionId: string, target: ObjectRef, key: RecordKey, changes: DataRecord): Promise<WriteResult>;
     delete(connectionId: string, target: ObjectRef, keys: RecordKey[]): Promise<WriteResult>;
     runQuery(connectionId: string, text: string, requestId?: string): Promise<ResultSet>;
+    /**
+     * The statements applying `changes` would run, for review; `null` when the
+     * engine can't show them (the UI then lists the changes itself).
+     */
+    previewChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<string[] | null>;
+    /**
+     * Applies staged edits. Engines with transactions apply all or nothing and
+     * throw on failure; others apply each change and report the ones that failed.
+     */
+    applyChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<ApplyChangesResult>;
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
   };
@@ -142,6 +154,19 @@ export interface SessionInfo {
   readOnly: boolean;
 }
 
+export interface ChangeFailure {
+  kind: "delete" | "update" | "insert";
+  /** Position within its kind in the ChangeSet. */
+  index: number;
+  error: IpcError;
+}
+
+export interface ApplyChangesResult extends ChangeSetResult {
+  /** True when the changes were applied as one transaction (so `failures` is empty). */
+  transactional: boolean;
+  failures: ChangeFailure[];
+}
+
 /** An error as it crosses IPC. */
 export interface IpcError {
   code: ErrorCode;
@@ -180,5 +205,7 @@ export const IpcChannel = {
   dbUpdate: "db:update",
   dbDelete: "db:delete",
   dbRunQuery: "db:run-query",
+  dbPreviewChanges: "db:preview-changes",
+  dbApplyChanges: "db:apply-changes",
   dbCancel: "db:cancel",
 } as const;

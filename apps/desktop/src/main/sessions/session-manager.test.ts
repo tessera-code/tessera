@@ -155,3 +155,30 @@ describe("SessionManager", () => {
     });
   });
 });
+
+describe("SessionManager.applyChanges", () => {
+  it("applies change by change without transactions, reporting each failure", async () => {
+    const { sessions } = setup();
+    await sessions.open(ID);
+    expect(await sessions.previewChanges(ID, customers, { deletes: [{ id: 1 }] })).toBeNull();
+    const result = await sessions.applyChanges(ID, customers, {
+      deletes: [{ id: 2 }, { id: 99_999 }],
+      updates: [{ key: { id: 3 }, changes: { name: "Renamed" } }],
+      inserts: [{ id: 4, name: "duplicate", created_at: "2026-01-01" }, { id: 600, name: "new", created_at: "2026-01-01" }],
+    });
+    expect(result).toMatchObject({ deleted: 1, updated: 1, inserted: 1, transactional: false });
+    expect(result.failures.map((f) => [f.kind, f.index, f.error.code])).toEqual([
+      ["delete", 1, "not-found"],
+      ["insert", 0, "constraint-violation"],
+    ]);
+    const ids = (await sessions.read(ID, customers, { limit: 1000 })).records.map((r) => r["id"]);
+    expect(ids).not.toContain(2);
+    expect(ids).toContain(600);
+  });
+
+  it("refuses staged changes on read-only connections", async () => {
+    const { sessions } = setup({ saved: config({ readOnly: true }) });
+    await sessions.open(ID);
+    await expect(sessions.applyChanges(ID, customers, { deletes: [{ id: 1 }] })).rejects.toMatchObject({ code: "read-only" });
+  });
+});
