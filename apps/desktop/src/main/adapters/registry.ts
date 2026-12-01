@@ -20,7 +20,13 @@ export class AdapterRegistry {
   }
 
   list(): EngineInfo[] {
-    return [...this.factories.values()].map(({ engine, displayName, capabilities }) => ({ engine, displayName, capabilities }));
+    return [...this.factories.values()].map(({ engine, displayName, capabilities, connectionFields, usesPassword }) => ({
+      engine,
+      displayName,
+      capabilities,
+      connectionFields,
+      usesPassword,
+    }));
   }
 }
 

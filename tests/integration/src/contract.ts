@@ -81,6 +81,16 @@ export function defineAdapterContract(
         expect(adapter.capabilities).toEqual(fixture.factory.capabilities);
       });
 
+      it("describes a connection form that covers the test connection's options", () => {
+        const fields = fixture.factory.connectionFields;
+        const keys = fields.map((f) => f.key);
+        expect(new Set(keys).size, "field keys must be unique").toBe(keys.length);
+        for (const key of Object.keys(fixture.config.options)) expect(keys, `no form field for option "${key}"`).toContain(key);
+        for (const field of fields) {
+          if (field.kind === "select") expect(field.choices.length).toBeGreaterThan(0);
+        }
+      });
+
       it("pings while connected", async () => {
         await expect(adapter.ping()).resolves.toBeUndefined();
       });

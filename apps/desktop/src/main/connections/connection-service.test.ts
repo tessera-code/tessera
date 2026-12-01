@@ -5,7 +5,7 @@ import type { ConnectionInput } from "../../shared/ipc";
 import { SecretStorageUnavailableError, SecretStore } from "../storage/secret-store";
 import { SETTINGS_FILE, SettingsReadOnlyError, SettingsStore } from "../storage/settings-store";
 import { fakeCipher, tempDir } from "../storage/test-helpers";
-import { ConnectionNotFoundError, ConnectionService, InvalidInputError } from "./connection-service";
+import { changesConnection, ConnectionNotFoundError, ConnectionService, copyName, InvalidInputError } from "./connection-service";
 
 let dir: string;
 let cleanup: () => Promise<void>;
@@ -120,6 +120,22 @@ describe("ConnectionService", () => {
     expect(await readdir(dir)).toEqual([SETTINGS_FILE]);
   });
 
+  it("duplicates a connection with its password, right after the original", async () => {
+    const svc = await service();
+    const original = await svc.create(input);
+    const other = await svc.create({ ...input, name: "Other", password: "x" });
+    const copy = await svc.duplicate(original.id);
+    expect(copy).toEqual({ ...original, id: copy.id, name: "Prod DB (copy)" });
+    expect(copy.id).not.toBe(original.id);
+    expect((await svc.getConnectionWithSecret(copy.id)).secret).toBe("hunter2-very-secret");
+    expect(svc.list().connections.map((c) => c.id)).toEqual([original.id, copy.id, other.id]);
+
+    // The copies are independent: deleting one keeps the other's password.
+    await svc.delete(original.id);
+    expect((await svc.getConnectionWithSecret(copy.id)).secret).toBe("hunter2-very-secret");
+    expect((await svc.duplicate(copy.id)).name).toBe("Prod DB (copy 2)");
+  });
+
   it("prunes passwords left behind by a connection that no longer exists", async () => {
     const svc = await service();
     const { id } = await svc.create(input);
@@ -131,5 +147,23 @@ describe("ConnectionService", () => {
     await restarted.pruneSecrets();
     const secrets = JSON.parse(await readFile(join(dir, "secrets.json"), "utf8"));
     expect(Object.keys(secrets.entries)).not.toContain(`connection:${id}`);
+  });
+});
+
+describe("copyName", () => {
+  it("adds the first free copy number", () => {
+    expect(copyName("Prod", ["Prod"])).toBe("Prod (copy)");
+    expect(copyName("Prod", ["Prod", "Prod (copy)"])).toBe("Prod (copy 2)");
+    expect(copyName("Prod (copy)", ["Prod", "Prod (copy)"])).toBe("Prod (copy 2)");
+  });
+});
+
+describe("changesConnection", () => {
+  it("is false only for renames and colour changes", () => {
+    expect(changesConnection({ name: "x" })).toBe(false);
+    expect(changesConnection({ name: "x", color: null })).toBe(false);
+    expect(changesConnection({ name: "x", password: "y" })).toBe(true);
+    expect(changesConnection({ options: {} })).toBe(true);
+    expect(changesConnection({ readOnly: true })).toBe(true);
   });
 });

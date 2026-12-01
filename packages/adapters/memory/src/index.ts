@@ -195,6 +195,16 @@ const factory: AdapterFactory = {
   engine: "memory",
   displayName: "In-memory (development)",
   capabilities,
+  connectionFields: [
+    {
+      key: "requirePassword",
+      kind: "boolean",
+      label: "Require a password",
+      help: 'Connecting then fails unless the password is "memory".',
+    },
+    { key: "connectDelayMs", kind: "number", label: "Connect delay (ms)", placeholder: "0", min: 0, max: 600_000 },
+  ],
+  usesPassword: true,
   create: () => new MemoryAdapter(),
 };
 export default factory;

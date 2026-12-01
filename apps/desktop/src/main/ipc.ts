@@ -3,7 +3,7 @@ import { app, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
 import { IpcChannel, type AppInfo } from "../shared/ipc";
 import type { AdapterRegistry } from "./adapters/registry";
-import type { ConnectionService } from "./connections/connection-service";
+import { changesConnection, passwordSchema, type ConnectionService } from "./connections/connection-service";
 import { isTrustedUrl, wrapHandler, type ArgsOf } from "./ipc-handler";
 import {
   connectionIdSchema,
@@ -52,16 +52,17 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
     electron: process.versions.electron,
   }));
 
-  // Connections. Changing or deleting one closes its open session, so the
-  // next open uses the new settings.
+  // Connections. Deleting one, or changing how it connects, closes its open
+  // session, so the next open uses the new settings. Renaming doesn't.
   // ConnectionService validates its own input, so those arguments pass through as unknown.
   handle(IpcChannel.connectionsList, [], () => connections.list());
   handle(IpcChannel.connectionsCreate, [unchecked], (input) => connections.create(input));
   handle(IpcChannel.connectionsUpdate, [unchecked, unchecked], async (connectionId, patch) => {
     const updated = await connections.update(connectionId, patch);
-    await sessions.close(updated.id);
+    if (changesConnection(patch)) await sessions.close(updated.id);
     return updated;
   });
+  handle(IpcChannel.connectionsDuplicate, [unchecked], (connectionId) => connections.duplicate(connectionId));
   handle(IpcChannel.connectionsDelete, [id], async (connectionId) => {
     await connections.delete(connectionId);
     await sessions.close(connectionId);
@@ -81,7 +82,9 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
     };
     return sessions.test(config, secret);
   });
-  handle(IpcChannel.dbOpen, [id], (connectionId) => sessions.open(connectionId));
+  handle(IpcChannel.dbOpen, [id, passwordSchema.optional()], (connectionId, password) =>
+    sessions.open(connectionId, password),
+  );
   handle(IpcChannel.dbClose, [id], (connectionId) => sessions.close(connectionId));
   handle(IpcChannel.dbPing, [id], (connectionId) => sessions.ping(connectionId));
   handle(IpcChannel.dbListNamespaces, [id, objectRefSchema.optional()], (connectionId, parent) =>

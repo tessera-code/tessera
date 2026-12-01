@@ -12,11 +12,12 @@ const api: TesseraBridge = {
     create: (input) => ipcRenderer.invoke(IpcChannel.connectionsCreate, input),
     update: (id, patch) => ipcRenderer.invoke(IpcChannel.connectionsUpdate, id, patch),
     delete: (id) => ipcRenderer.invoke(IpcChannel.connectionsDelete, id),
+    duplicate: (id) => ipcRenderer.invoke(IpcChannel.connectionsDuplicate, id),
   },
   db: {
     engines: () => ipcRenderer.invoke(IpcChannel.dbEngines),
     testConnection: (input) => ipcRenderer.invoke(IpcChannel.dbTestConnection, input),
-    open: (connectionId) => ipcRenderer.invoke(IpcChannel.dbOpen, connectionId),
+    open: (connectionId, password) => ipcRenderer.invoke(IpcChannel.dbOpen, connectionId, password),
     close: (connectionId) => ipcRenderer.invoke(IpcChannel.dbClose, connectionId),
     ping: (connectionId) => ipcRenderer.invoke(IpcChannel.dbPing, connectionId),
     listNamespaces: (connectionId, parent) => ipcRenderer.invoke(IpcChannel.dbListNamespaces, connectionId, parent),

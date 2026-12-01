@@ -1,33 +1,232 @@
-import { useEffect, useState } from "react";
-import type { AppInfo } from "../../shared/ipc";
-import { api } from "./api";
+import { useCallback, useEffect, useState } from "react";
+import type { AppInfo, ConnectionSummary, EngineInfo } from "../../shared/ipc";
+import { api, ApiError } from "./api";
+import { Button, Menu, Spinner, type MenuItem } from "./components/ui";
+import { ConnectionForm } from "./connections/ConnectionForm";
+import { ConnectionView } from "./connections/ConnectionView";
+import { DeleteDialog, PasswordDialog } from "./connections/dialogs";
+import { toInput, toPatch, unsavedPassword, type FormState } from "./connections/form-model";
+import { Sidebar } from "./connections/Sidebar";
+import { toIpcError, useConnections } from "./connections/useConnections";
 
-/**
- * App shell: connection navigator on the left, workspace on the right.
- * Both are placeholders until the connection manager (phase 1) lands.
- */
+type View = { kind: "welcome" } | { kind: "new" } | { kind: "edit"; id: string } | { kind: "connection"; id: string };
+
+/** App shell: saved connections on the left, the selected connection or form on the right. */
 export function App() {
-  const [info, setInfo] = useState<AppInfo | null>(null);
+  const connections = useConnections();
+  const { list, engines, engineById, statusOf } = connections;
+  const [view, setView] = useState<View>({ kind: "welcome" });
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ConnectionSummary | null>(null);
+  const [askingPassword, setAskingPassword] = useState<ConnectionSummary | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const all = list?.connections ?? [];
+  const find = (id: string) => all.find((c) => c.id === id);
+  const selectedId = view.kind === "connection" || view.kind === "edit" ? view.id : null;
+
+  // A connection that disappears (deleted) takes its view with it.
+  useEffect(() => {
+    if (list && selectedId && !list.connections.some((c) => c.id === selectedId)) setView({ kind: "welcome" });
+  }, [list, selectedId]);
 
   useEffect(() => {
-    api.app.getInfo().then(setInfo).catch(console.error);
-  }, []);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const report = useCallback((err: unknown) => setToast(toIpcError(err).message), []);
+
+  /**
+   * Connects. A connection without a saved password is first tried without
+   * one (servers may not need it); if the server wants one, the user is asked.
+   */
+  const connect = async (target: string | ConnectionSummary, password?: string) => {
+    const c = typeof target === "string" ? find(target) : target;
+    if (!c) return;
+    const id = c.id;
+    setView({ kind: "connection", id });
+    try {
+      await connections.open(id, password);
+    } catch (err) {
+      const engine = engineById.get(c.engine);
+      if (err instanceof ApiError && err.code === "auth-failed" && engine?.usesPassword && !c.hasPassword && password === undefined) {
+        connections.setStatus(id, { state: "closed" });
+        setAskingPassword(c);
+      }
+    }
+  };
+
+  const disconnect = (id: string) => connections.close(id).catch(report);
+
+  const submitForm = async (form: FormState, engine: EngineInfo, andConnect: boolean) => {
+    const existing = view.kind === "edit" ? find(view.id) : undefined;
+    const saved = existing
+      ? await connections.update(existing.id, toPatch(form, engine, existing))
+      : await connections.create(toInput(form, engine));
+    setView({ kind: "connection", id: saved.id });
+    if (andConnect) void connect(saved, unsavedPassword(form, engine));
+  };
+
+  const rename = async (id: string, name: string) => {
+    setRenamingId(null);
+    await connections.update(id, { name }).catch(report);
+  };
+
+  const duplicate = async (id: string) => {
+    try {
+      const copy = await connections.duplicate(id);
+      setView({ kind: "connection", id: copy.id });
+      setRenamingId(copy.id);
+    } catch (err) {
+      report(err);
+    }
+  };
+
+  const menuItems = (c: ConnectionSummary): MenuItem[] => {
+    const status = statusOf(c.id);
+    return [
+      status.state === "connected"
+        ? { label: "Disconnect", onSelect: () => void disconnect(c.id) }
+        : { label: "Connect", onSelect: () => void connect(c.id), disabled: status.state === "connecting", shortcut: "Enter" },
+      { label: "Edit…", onSelect: () => setView({ kind: "edit", id: c.id }) },
+      { label: "Rename", onSelect: () => setRenamingId(c.id), shortcut: "F2" },
+      { label: "Duplicate", onSelect: () => void duplicate(c.id) },
+      { label: "Delete…", onSelect: () => setDeleting(c), danger: true, shortcut: "Del" },
+    ];
+  };
+
+  if (!list) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        {connections.loadError ? (
+          <div className="text-center">
+            <p className="text-danger">{connections.loadError.message}</p>
+            <Button className="mt-4" onClick={() => void connections.reload()}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <Spinner className="text-muted" />
+        )}
+      </div>
+    );
+  }
+
+  const selected = selectedId ? find(selectedId) : undefined;
+  const menuConnection = menu ? find(menu.id) : undefined;
 
   return (
     <div className="flex h-full">
-      <aside className="w-64 shrink-0 border-r border-border bg-panel p-4">
-        <h1 className="text-lg font-semibold tracking-tight">Tessera</h1>
-        <p className="mt-6 text-sm text-muted">No connections yet.</p>
-      </aside>
-      <main className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-        <p className="text-xl">Connect to a database to get started.</p>
-        <p className="text-sm text-muted">Postgres, MySQL, SQLite and MongoDB are coming first.</p>
-        {info && (
-          <p className="mt-8 font-mono text-xs text-muted">
-            v{info.version} · Electron {info.electron} · {info.platform}
-          </p>
+      <Sidebar
+        connections={all}
+        engineById={engineById}
+        statusOf={statusOf}
+        selectedId={selectedId}
+        renamingId={renamingId}
+        warning={list.warning}
+        onSelect={(id) => setView({ kind: "connection", id })}
+        onConnect={(id) => void connect(id)}
+        onMenu={(id, x, y) => setMenu({ id, x, y })}
+        onRename={(id, name) => void rename(id, name)}
+        onCancelRename={() => setRenamingId(null)}
+        onStartRename={setRenamingId}
+        onDelete={(id) => setDeleting(find(id) ?? null)}
+        onNew={() => setView({ kind: "new" })}
+      />
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        {view.kind === "new" || (view.kind === "edit" && selected) ? (
+          engines.length === 0 ? (
+            <p className="m-auto text-muted">This build has no database adapters.</p>
+          ) : (
+            <ConnectionForm
+              key={view.kind === "edit" ? view.id : "new"}
+              engines={engines}
+              existing={view.kind === "edit" ? selected : undefined}
+              canSavePasswords={list.canSavePasswords}
+              onSubmit={submitForm}
+              onCancel={() => setView(selected ? { kind: "connection", id: selected.id } : { kind: "welcome" })}
+            />
+          )
+        ) : view.kind === "connection" && selected ? (
+          <ConnectionView
+            connection={selected}
+            engine={engineById.get(selected.engine)}
+            status={statusOf(selected.id)}
+            onConnect={() => void connect(selected.id)}
+            onDisconnect={() => void disconnect(selected.id)}
+            onEdit={() => setView({ kind: "edit", id: selected.id })}
+          />
+        ) : (
+          <Welcome hasConnections={all.length > 0} onNew={() => setView({ kind: "new" })} />
         )}
       </main>
+
+      {menu && menuConnection && <Menu x={menu.x} y={menu.y} items={menuItems(menuConnection)} onClose={() => setMenu(null)} />}
+      {deleting && (
+        <DeleteDialog
+          connection={deleting}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await connections.remove(deleting.id);
+            setDeleting(null);
+          }}
+        />
+      )}
+      {askingPassword && (
+        <PasswordDialog
+          connection={askingPassword}
+          canSavePasswords={list.canSavePasswords}
+          onClose={() => setAskingPassword(null)}
+          onSubmit={async (password, save) => {
+            const id = askingPassword.id;
+            if (save) {
+              await connections.update(id, { password });
+              try {
+                await connections.open(id);
+              } catch (err) {
+                // Don't keep a password that didn't work.
+                await connections.update(id, { password: null }).catch(() => undefined);
+                throw err;
+              }
+            } else {
+              await connections.open(id, password);
+            }
+            setAskingPassword(null);
+          }}
+        />
+      )}
+      {toast && (
+        <div role="alert" className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-3 rounded-md border border-danger/40 bg-panel px-4 py-3 text-sm shadow-xl">
+          <span className="flex-1">{toast}</span>
+          <button type="button" aria-label="Dismiss" className="text-muted hover:text-text" onClick={() => setToast(null)}>
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Welcome({ hasConnections, onNew }: { hasConnections: boolean; onNew: () => void }) {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  useEffect(() => {
+    api.app.getInfo().then(setInfo).catch(() => undefined);
+  }, []);
+  return (
+    <div className="m-auto flex flex-col items-center gap-2 p-8 text-center">
+      <p className="text-xl">{hasConnections ? "Pick a connection on the left." : "Connect to a database to get started."}</p>
+      <p className="text-sm text-muted">PostgreSQL is supported today; MySQL, SQLite and MongoDB are next.</p>
+      <Button variant="primary" className="mt-4" onClick={onNew}>
+        New connection
+      </Button>
+      {info && (
+        <p className="mt-8 font-mono text-xs text-muted">
+          v{info.version} · Electron {info.electron} · {info.platform}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type {
   AdapterCapabilities,
   ConnectionConfig,
+  ConnectionField,
   DataRecord,
   EngineId,
   ErrorCode,
@@ -31,7 +32,10 @@ export interface TesseraApi {
   connections: {
     list(): Promise<ConnectionList>;
     create(input: ConnectionInput): Promise<ConnectionSummary>;
+    /** Renaming or recolouring keeps an open session; any other change closes it. */
     update(id: string, patch: ConnectionPatch): Promise<ConnectionSummary>;
+    /** Copies a connection, including its saved password, under a new name. */
+    duplicate(id: string): Promise<ConnectionSummary>;
     /** Also closes the connection's session if it is open. */
     delete(id: string): Promise<void>;
   };
@@ -40,8 +44,12 @@ export interface TesseraApi {
     engines(): Promise<EngineInfo[]>;
     /** Connects, pings and disconnects without saving anything. */
     testConnection(input: ConnectionTestInput): Promise<ConnectionTestResult>;
-    /** Connects a saved connection. Opening one that is already open returns its session. */
-    open(connectionId: string): Promise<SessionInfo>;
+    /**
+     * Connects a saved connection. Opening one that is already open returns its
+     * session. `password` is used instead of the saved one, for connections
+     * whose password isn't saved; it is not stored.
+     */
+    open(connectionId: string, password?: string): Promise<SessionInfo>;
     close(connectionId: string): Promise<void>;
     ping(connectionId: string): Promise<void>;
     listNamespaces(connectionId: string, parent?: ObjectRef): Promise<Namespace[]>;
@@ -107,6 +115,8 @@ export interface EngineInfo {
   engine: EngineId;
   displayName: string;
   capabilities: AdapterCapabilities;
+  connectionFields: ConnectionField[];
+  usesPassword: boolean;
 }
 
 /**
@@ -157,6 +167,7 @@ export const IpcChannel = {
   connectionsCreate: "connections:create",
   connectionsUpdate: "connections:update",
   connectionsDelete: "connections:delete",
+  connectionsDuplicate: "connections:duplicate",
   dbEngines: "db:engines",
   dbTestConnection: "db:test-connection",
   dbOpen: "db:open",
