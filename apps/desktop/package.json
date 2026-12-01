@@ -1,5 +1,6 @@
 {
   "name": "@tessera/desktop",
+  "productName": "Tessera",
   "version": "0.1.0",
   "private": true,
   "description": "Tessera desktop app",
@@ -11,6 +12,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run",
     "dist": "electron-vite build && electron-builder"
   },
   "devDependencies": {
@@ -28,6 +30,7 @@
     "@tessera/core": "workspace:*",
     "electron-updater": "^6.8.11",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   }
 }

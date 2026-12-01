@@ -1,6 +1,10 @@
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, shell } from "electron";
-import { IpcChannel, type AppInfo } from "../shared/ipc";
+import { app, BrowserWindow, dialog, shell } from "electron";
+import { ConnectionService } from "./connections/connection-service";
+import { registerIpc } from "./ipc";
+import { electronCipher } from "./storage/electron-cipher";
+import { SecretStore } from "./storage/secret-store";
+import { SettingsStore } from "./storage/settings-store";
 import { initAutoUpdates } from "./updater";
 
 function createWindow(): void {
@@ -37,20 +41,32 @@ function createWindow(): void {
   }
 }
 
-function registerIpc(): void {
-  ipcMain.handle(
-    IpcChannel.appGetInfo,
-    (): AppInfo => ({
-      name: app.getName(),
-      version: app.getVersion(),
-      platform: process.platform,
-      electron: process.versions.electron,
-    }),
-  );
+/** Loads saved settings and passwords from the user's data folder. */
+async function openStores(): Promise<ConnectionService> {
+  const dir = app.getPath("userData");
+  const [settings, secrets] = await Promise.all([
+    SettingsStore.open({ dir }),
+    SecretStore.open({ dir, cipher: electronCipher }),
+  ]);
+  const connections = new ConnectionService(settings, secrets);
+  await connections.pruneSecrets();
+  return connections;
 }
 
-void app.whenReady().then(() => {
-  registerIpc();
+void app.whenReady().then(async () => {
+  let connections: ConnectionService;
+  try {
+    connections = await openStores();
+  } catch (err) {
+    dialog.showErrorBox(
+      "Tessera can't start",
+      `Your settings could not be opened from ${app.getPath("userData")}.\n\n${String(err)}`,
+    );
+    app.quit();
+    return;
+  }
+
+  registerIpc(connections);
   createWindow();
   initAutoUpdates();
 

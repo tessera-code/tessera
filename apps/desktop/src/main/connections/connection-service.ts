@@ -1,0 +1,151 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { ConnectionConfig } from "@tessera/core";
+import type { ConnectionList, ConnectionSummary } from "../../shared/ipc";
+import type { SecretStore } from "../storage/secret-store";
+import type { SettingsStore } from "../storage/settings-store";
+import { colorSchema, connectionNameSchema, connectionOptionsSchema, engineSchema, type StoredConnection } from "../storage/schema";
+
+const passwordSchema = z.string().max(10_000);
+
+const connectionInputSchema = z.strictObject({
+  name: connectionNameSchema,
+  engine: engineSchema,
+  options: connectionOptionsSchema,
+  readOnly: z.boolean(),
+  color: colorSchema.optional(),
+  password: passwordSchema.optional(),
+});
+
+const connectionPatchSchema = z.strictObject({
+  name: connectionNameSchema.optional(),
+  engine: engineSchema.optional(),
+  options: connectionOptionsSchema.optional(),
+  readOnly: z.boolean().optional(),
+  color: colorSchema.nullable().optional(),
+  password: passwordSchema.nullable().optional(),
+});
+
+const idSchema = z.uuid();
+
+/** Input from the UI failed validation. The message is meant for the user. */
+export class InvalidInputError extends Error {
+  constructor(error: z.ZodError) {
+    super(z.prettifyError(error));
+    this.name = "InvalidInputError";
+  }
+}
+
+export class ConnectionNotFoundError extends Error {
+  constructor() {
+    super("That connection no longer exists.");
+    this.name = "ConnectionNotFoundError";
+  }
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new InvalidInputError(result.error);
+  return result.data;
+}
+
+const secretRefFor = (id: string): string => `connection:${id}`;
+
+/**
+ * Saved connections: the only place that changes them. Arguments are typed
+ * `unknown` because they arrive from the renderer and are validated here.
+ */
+export class ConnectionService {
+  constructor(
+    private readonly settings: SettingsStore,
+    private readonly secrets: SecretStore,
+  ) {}
+
+  /** Drops stored passwords that no connection refers to. Call once at startup. */
+  async pruneSecrets(): Promise<void> {
+    if (this.settings.warning) return; // settings didn't load fully; don't guess what's unused
+    const refs = this.settings.get().connections.flatMap((c) => (c.secretRef ? [c.secretRef] : []));
+    await this.secrets.prune(new Set(refs));
+  }
+
+  list(): ConnectionList {
+    const warning = [this.settings.warning, this.secrets.warning].filter(Boolean).join(" ");
+    return {
+      connections: this.settings.get().connections.map((c) => this.summarize(c)),
+      canSavePasswords: this.secrets.available,
+      ...(warning ? { warning } : {}),
+    };
+  }
+
+  async create(input: unknown): Promise<ConnectionSummary> {
+    const { password, ...fields } = parse(connectionInputSchema, input);
+    this.settings.assertWritable();
+    const id = randomUUID();
+    const connection: StoredConnection = { id, ...fields };
+
+    if (password !== undefined) {
+      connection.secretRef = secretRefFor(id);
+      await this.secrets.set(connection.secretRef, password);
+    }
+    try {
+      await this.settings.update((s) => {
+        s.connections.push(connection);
+      });
+    } catch (err) {
+      if (connection.secretRef) await this.secrets.delete(connection.secretRef).catch(() => undefined);
+      throw err;
+    }
+    return this.summarize(connection);
+  }
+
+  async update(id: unknown, patch: unknown): Promise<ConnectionSummary> {
+    const connectionId = parse(idSchema, id);
+    const { password, color, ...fields } = parse(connectionPatchSchema, patch);
+    const existing = this.find(connectionId);
+    this.settings.assertWritable();
+
+    // Password first: if it can't be stored, the rest of the change isn't applied either.
+    const ref = secretRefFor(connectionId);
+    if (typeof password === "string") await this.secrets.set(ref, password);
+
+    const next = await this.settings.update((s) => {
+      const c = s.connections.find((x) => x.id === connectionId);
+      if (!c) throw new ConnectionNotFoundError();
+      Object.assign(c, fields);
+      if (color === null) delete c.color;
+      else if (color !== undefined) c.color = color;
+      if (typeof password === "string") c.secretRef = ref;
+      else if (password === null) delete c.secretRef;
+    });
+    if (password === null && existing.secretRef) await this.secrets.delete(existing.secretRef);
+
+    return this.summarize(next.connections.find((c) => c.id === connectionId)!);
+  }
+
+  async delete(id: unknown): Promise<void> {
+    const connectionId = parse(idSchema, id);
+    const existing = this.find(connectionId);
+    await this.settings.update((s) => {
+      s.connections = s.connections.filter((c) => c.id !== connectionId);
+    });
+    if (existing.secretRef) await this.secrets.delete(existing.secretRef);
+  }
+
+  /** For the main process only (connecting, #4). Never send the result to the renderer. */
+  async getConnectionWithSecret(id: string): Promise<{ config: ConnectionConfig; secret?: string }> {
+    const config = this.find(id);
+    const secret = config.secretRef ? await this.secrets.get(config.secretRef) : undefined;
+    return secret === undefined ? { config } : { config, secret };
+  }
+
+  private find(id: string): StoredConnection {
+    const found = this.settings.get().connections.find((c) => c.id === id);
+    if (!found) throw new ConnectionNotFoundError();
+    return found;
+  }
+
+  private summarize(c: StoredConnection): ConnectionSummary {
+    const { secretRef, ...rest } = c;
+    return { ...rest, hasPassword: secretRef !== undefined && this.secrets.has(secretRef) };
+  }
+}
