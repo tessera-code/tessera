@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
-import type { Namespace } from "@tessera/core";
-import type { ConnectionSummary, EngineInfo, IpcError } from "../../../shared/ipc";
-import { api } from "../api";
+import type { ObjectRef } from "@tessera/core";
+import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
 import { Button, Spinner } from "../components/ui";
 import { Alert } from "./ConnectionForm";
 import { EngineBadge } from "./EngineBadge";
 import { connectionSubtitle } from "./form-model";
-import { toIpcError, type ConnectionStatus } from "./useConnections";
+import { Navigator, type ObjectTab } from "../navigator/Navigator";
+import { ObjectPanel } from "../navigator/ObjectPanel";
+import type { ConnectionStatus } from "./useConnections";
 
 /**
  * The selected connection: its status, connect / disconnect, and once
- * connected, the databases on the server. Browsing inside them comes with the
- * navigator.
+ * connected, its objects.
  */
 export function ConnectionView({
   connection: c,
@@ -29,7 +29,7 @@ export function ConnectionView({
   onEdit: () => void;
 }) {
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <header
         className="flex items-center gap-3 border-b border-border px-6 py-4"
         style={c.color ? { boxShadow: `inset 0 3px 0 ${c.color}` } : undefined}
@@ -53,53 +53,64 @@ export function ConnectionView({
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5">
-        {status.state === "failed" && (
-          <Alert tone="danger" title={status.error.message}>
-            {status.error.detail}
-          </Alert>
-        )}
-        {status.state === "closed" && <p className="text-sm text-muted">Not connected. Double-click a connection, or press Connect.</p>}
-        {status.state === "connecting" && <p className="text-sm text-muted">Connecting…</p>}
-        {status.state === "connected" && <Databases connectionId={c.id} />}
-      </div>
+      {status.state === "connected" ? (
+        <Workspace connection={c} />
+      ) : (
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {status.state === "failed" && (
+            <Alert tone="danger" title={status.error.message}>
+              {status.error.detail}
+            </Alert>
+          )}
+          {status.state === "closed" && <p className="text-sm text-muted">Not connected. Double-click a connection, or press Connect.</p>}
+          {status.state === "connecting" && <p className="text-sm text-muted">Connecting…</p>}
+        </div>
+      )}
     </div>
   );
 }
 
-function Databases({ connectionId }: { connectionId: string }) {
-  const [databases, setDatabases] = useState<Namespace[] | null>(null);
-  const [error, setError] = useState<IpcError | null>(null);
+/** An open connection: the object tree beside the opened object. */
+function Workspace({ connection }: { connection: ConnectionSummary }) {
+  const [opened, setOpened] = useState<{ target: ObjectRef; tab: ObjectTab } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const database = connection.options["database"];
 
   useEffect(() => {
-    let current = true;
-    api.db
-      .listNamespaces(connectionId)
-      .then((list) => current && setDatabases(list))
-      .catch((err: unknown) => current && setError(toIpcError(err)));
-    return () => {
-      current = false;
-    };
-  }, [connectionId]);
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 2000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-  if (error) return <Alert tone="danger" title={error.message}>{error.detail}</Alert>;
-  if (!databases) return <Spinner className="text-muted" />;
+  const copy = (text: string, what: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => setNotice(`${what} copied`),
+      () => setNotice("Couldn't copy to the clipboard"),
+    );
+  };
+
   return (
-    <section aria-labelledby="databases-heading">
-      <h3 id="databases-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
-        Databases
-      </h3>
-      {databases.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">This server has no databases you can see.</p>
+    <div className="flex min-h-0 flex-1">
+      <Navigator
+        connectionId={connection.id}
+        preferredDatabase={typeof database === "string" ? database : undefined}
+        selected={opened?.target ?? null}
+        onOpen={(target, tab) => setOpened({ target, tab })}
+        onCopy={copy}
+      />
+      {opened ? (
+        <ObjectPanel
+          connectionId={connection.id}
+          target={opened.target}
+          tab={opened.tab}
+          onTab={(tab) => setOpened({ ...opened, tab })}
+        />
       ) : (
-        <ul className="mt-2 divide-y divide-border rounded-md border border-border">
-          {databases.map((db) => (
-            <li key={db.path.join("/")} className="px-3 py-2 font-mono text-sm">
-              {db.path[db.path.length - 1]}
-            </li>
-          ))}
-        </ul>
+        <p className="m-auto p-8 text-center text-sm text-muted">Pick a table on the left to see its data and structure.</p>
       )}
-    </section>
+      <p role="status" aria-live="polite" className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2">
+        {notice && <span className="rounded-md border border-border bg-panel px-3 py-1.5 text-sm shadow-lg">{notice}</span>}
+      </p>
+    </div>
   );
 }
