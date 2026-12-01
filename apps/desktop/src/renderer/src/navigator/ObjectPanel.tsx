@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ObjectInfo, ObjectRef, Page } from "@tessera/core";
+import type { ObjectInfo, ObjectRef } from "@tessera/core";
 import type { IpcError } from "../../../shared/ipc";
 import { api } from "../api";
 import { Alert } from "../connections/ConnectionForm";
 import { toIpcError } from "../connections/useConnections";
 import { KindIcon, RefreshIcon } from "../components/icons";
 import { Button, Spinner } from "../components/ui";
+import { DataGrid } from "../grid/DataGrid";
 import type { ObjectTab } from "./Navigator";
 import { nameOf } from "./tree-model";
 import { plainRef } from "./useObjectTree";
-
-/** Rows shown in the data preview. The full grid replaces it. */
-export const PREVIEW_ROWS = 100;
 
 type Load<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "failed"; error: IpcError };
 
@@ -33,29 +31,27 @@ function useLoad<T>(run: () => Promise<T>, deps: unknown[]): [Load<T>, () => voi
   return [result, useCallback(() => setGeneration((g) => g + 1), [])];
 }
 
-/** An opened table, view or collection: its data and its structure. */
+/** An opened table, view or collection: its rows (in the grid) and its structure. */
 export function ObjectPanel({
   connectionId,
   target,
   tab,
   onTab,
+  onNotice,
 }: {
   connectionId: string;
   target: ObjectRef;
   tab: ObjectTab;
   onTab: (tab: ObjectTab) => void;
+  onNotice: (text: string) => void;
 }) {
   const key = JSON.stringify(target.path);
   const [info, reloadInfo] = useLoad<ObjectInfo>(() => api.db.describe(connectionId, plainRef(target)), [connectionId, key]);
-  const [page, reloadPage] = useLoad<Page>(
-    () => api.db.read(connectionId, plainRef(target), { limit: PREVIEW_ROWS }),
-    [connectionId, key],
-  );
 
   const count = info.state === "ok" ? info.value.approximateCount : undefined;
 
   return (
-    <section aria-label={nameOf(target)} className="flex min-w-0 flex-1 flex-col">
+    <section aria-label={nameOf(target)} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex items-center gap-2 border-b border-border px-4 py-2.5">
         <KindIcon kind={target.kind} className="text-muted" />
         <h3 className="truncate font-medium">{nameOf(target)}</h3>
@@ -78,21 +74,18 @@ export function ObjectPanel({
             </button>
           ))}
         </div>
-        <Button
-          variant="ghost"
-          className="px-2"
-          aria-label="Reload"
-          title="Reload"
-          onClick={() => {
-            reloadInfo();
-            reloadPage();
-          }}
-        >
-          <RefreshIcon />
-        </Button>
+        {tab === "structure" && (
+          <Button variant="ghost" className="px-2" aria-label="Reload structure" title="Reload structure" onClick={reloadInfo}>
+            <RefreshIcon />
+          </Button>
+        )}
       </header>
-      <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
-        {tab === "data" ? <DataPreview page={page} /> : <Structure info={info} />}
+      {/* Both stay mounted, so switching views keeps the loaded rows and scroll position. */}
+      <div role="tabpanel" hidden={tab !== "data"} className="flex min-h-0 flex-1 flex-col">
+        <DataGrid connectionId={connectionId} target={target} onNotice={onNotice} />
+      </div>
+      <div role="tabpanel" hidden={tab !== "structure"} className="min-h-0 flex-1 overflow-auto">
+        <Structure info={info} />
       </div>
     </section>
   );
@@ -116,49 +109,6 @@ function Pending({ load }: { load: Load<unknown> }) {
     );
   }
   return null;
-}
-
-function DataPreview({ page }: { page: Load<Page> }) {
-  if (page.state !== "ok") return <Pending load={page} />;
-  const { records, fields, nextCursor } = page.value;
-  const columns = fields.length > 0 ? fields.map((f) => f.name) : [...new Set(records.flatMap((r) => Object.keys(r)))];
-  if (records.length === 0) return <p className="p-4 text-sm text-muted">No rows.</p>;
-  return (
-    <>
-      <table className="min-w-full border-separate border-spacing-0 text-sm">
-        <thead className="sticky top-0 bg-panel">
-          <tr>
-            {columns.map((c) => (
-              <th key={c} scope="col" className="border-b border-r border-border px-3 py-1.5 text-left font-medium whitespace-nowrap">
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {records.map((r, i) => (
-            <tr key={i} className="hover:bg-white/5">
-              {columns.map((c) => (
-                <td key={c} className="max-w-80 truncate border-b border-r border-border/60 px-3 py-1 font-mono text-xs">
-                  <Value value={r[c]} />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="px-4 py-2 text-xs text-muted">
-        {nextCursor ? `Showing the first ${records.length} rows.` : `${records.length} ${records.length === 1 ? "row" : "rows"}.`}
-      </p>
-    </>
-  );
-}
-
-function Value({ value }: { value: unknown }) {
-  if (value === null || value === undefined) return <span className="text-muted italic">NULL</span>;
-  if (typeof value === "boolean") return <span className="text-accent">{String(value)}</span>;
-  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-  return <span title={text.length > 60 ? text.slice(0, 2000) : undefined}>{text.length > 300 ? `${text.slice(0, 300)}…` : text}</span>;
 }
 
 function Structure({ info }: { info: Load<ObjectInfo> }) {

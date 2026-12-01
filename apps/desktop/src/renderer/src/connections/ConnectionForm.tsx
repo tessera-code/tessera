@@ -273,7 +273,9 @@ export function Alert({ tone, title, children }: { tone: "success" | "danger" | 
   return (
     <div role={tone === "danger" ? "alert" : "status"} className={`mt-5 rounded-md border px-3 py-2 text-sm ${tones[tone]}`}>
       <p className="font-medium">{title}</p>
-      {children && <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-xs text-text/80">{children}</pre>}
+      {children && !(typeof children === "string" && title.includes(children.trim())) && (
+        <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-xs text-text/80">{children}</pre>
+      )}
     </div>
   );
 }
