@@ -1,7 +1,9 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IpcChannel, type TesseraApi } from "../shared/ipc";
+import { IpcChannel, type TesseraBridge } from "../shared/ipc";
 
-const api: TesseraApi = {
+// Every handler in main resolves to an IpcResult and never throws, so these
+// just forward. The renderer unwraps results with `unwrapBridge`.
+const api: TesseraBridge = {
   app: {
     getInfo: () => ipcRenderer.invoke(IpcChannel.appGetInfo),
   },
@@ -10,6 +12,23 @@ const api: TesseraApi = {
     create: (input) => ipcRenderer.invoke(IpcChannel.connectionsCreate, input),
     update: (id, patch) => ipcRenderer.invoke(IpcChannel.connectionsUpdate, id, patch),
     delete: (id) => ipcRenderer.invoke(IpcChannel.connectionsDelete, id),
+  },
+  db: {
+    engines: () => ipcRenderer.invoke(IpcChannel.dbEngines),
+    testConnection: (input) => ipcRenderer.invoke(IpcChannel.dbTestConnection, input),
+    open: (connectionId) => ipcRenderer.invoke(IpcChannel.dbOpen, connectionId),
+    close: (connectionId) => ipcRenderer.invoke(IpcChannel.dbClose, connectionId),
+    ping: (connectionId) => ipcRenderer.invoke(IpcChannel.dbPing, connectionId),
+    listNamespaces: (connectionId, parent) => ipcRenderer.invoke(IpcChannel.dbListNamespaces, connectionId, parent),
+    describe: (connectionId, target) => ipcRenderer.invoke(IpcChannel.dbDescribe, connectionId, target),
+    read: (connectionId, target, options, requestId) =>
+      ipcRenderer.invoke(IpcChannel.dbRead, connectionId, target, options, requestId),
+    insert: (connectionId, target, records) => ipcRenderer.invoke(IpcChannel.dbInsert, connectionId, target, records),
+    update: (connectionId, target, key, changes) =>
+      ipcRenderer.invoke(IpcChannel.dbUpdate, connectionId, target, key, changes),
+    delete: (connectionId, target, keys) => ipcRenderer.invoke(IpcChannel.dbDelete, connectionId, target, keys),
+    runQuery: (connectionId, text, requestId) => ipcRenderer.invoke(IpcChannel.dbRunQuery, connectionId, text, requestId),
+    cancel: (requestId) => ipcRenderer.invoke(IpcChannel.dbCancel, requestId),
   },
 };
 

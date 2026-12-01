@@ -1,39 +1,111 @@
+import { randomUUID } from "node:crypto";
 import { app, ipcMain, type IpcMainInvokeEvent } from "electron";
+import { z } from "zod";
 import { IpcChannel, type AppInfo } from "../shared/ipc";
+import type { AdapterRegistry } from "./adapters/registry";
 import type { ConnectionService } from "./connections/connection-service";
+import { isTrustedUrl, wrapHandler, type ArgsOf } from "./ipc-handler";
+import {
+  connectionIdSchema,
+  connectionTestInputSchema,
+  dataRecordSchema,
+  objectRefSchema,
+  optionalRequestIdSchema,
+  queryTextSchema,
+  readOptionsSchema,
+  recordKeySchema,
+  recordKeysSchema,
+  recordsSchema,
+  requestIdSchema,
+} from "./ipc-schemas";
+import type { SessionManager } from "./sessions/session-manager";
 
-/**
- * Only Tessera's own pages may call into the main process: the bundled
- * renderer, or the dev server while developing.
- */
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
-  const url = event.senderFrame?.url;
-  if (!url) return false;
-  const devServerUrl = process.env["ELECTRON_RENDERER_URL"];
-  if (!app.isPackaged && devServerUrl && url.startsWith(devServerUrl)) return true;
-  return url.startsWith("file://");
+  const devServerUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
+  return isTrustedUrl(event.senderFrame?.url, devServerUrl);
 }
 
-function handle(channel: string, handler: (...args: unknown[]) => unknown): void {
-  ipcMain.handle(channel, (event, ...args: unknown[]) => {
-    if (!isTrustedSender(event)) throw new Error("Blocked a call from an untrusted page.");
-    return handler(...args);
+/** Registers a validated handler (see `wrapHandler`) for `channel`. */
+function handle<const S extends readonly z.ZodType[], R>(
+  channel: string,
+  schemas: S,
+  handler: (...args: ArgsOf<S>) => R | Promise<R>,
+): void {
+  const wrapped = wrapHandler(schemas, handler);
+  ipcMain.handle(channel, (event, ...raw: unknown[]) => wrapped(isTrustedSender(event), raw));
+}
+
+export interface IpcDependencies {
+  connections: ConnectionService;
+  sessions: SessionManager;
+  registry: AdapterRegistry;
+}
+
+export function registerIpc({ connections, sessions, registry }: IpcDependencies): void {
+  const id = connectionIdSchema;
+  const unchecked = z.unknown();
+
+  handle(IpcChannel.appGetInfo, [], (): AppInfo => ({
+    name: app.getName(),
+    version: app.getVersion(),
+    platform: process.platform,
+    electron: process.versions.electron,
+  }));
+
+  // Connections. Changing or deleting one closes its open session, so the
+  // next open uses the new settings.
+  // ConnectionService validates its own input, so those arguments pass through as unknown.
+  handle(IpcChannel.connectionsList, [], () => connections.list());
+  handle(IpcChannel.connectionsCreate, [unchecked], (input) => connections.create(input));
+  handle(IpcChannel.connectionsUpdate, [unchecked, unchecked], async (connectionId, patch) => {
+    const updated = await connections.update(connectionId, patch);
+    await sessions.close(updated.id);
+    return updated;
   });
-}
+  handle(IpcChannel.connectionsDelete, [id], async (connectionId) => {
+    await connections.delete(connectionId);
+    await sessions.close(connectionId);
+  });
 
-export function registerIpc(connections: ConnectionService): void {
-  handle(
-    IpcChannel.appGetInfo,
-    (): AppInfo => ({
-      name: app.getName(),
-      version: app.getVersion(),
-      platform: process.platform,
-      electron: process.versions.electron,
-    }),
+  // Databases
+  handle(IpcChannel.dbEngines, [], () => registry.list());
+  handle(IpcChannel.dbTestConnection, [connectionTestInputSchema], async (input) => {
+    const saved = input.connectionId ? await connections.getConnectionWithSecret(input.connectionId) : undefined;
+    const secret = input.password ?? saved?.secret;
+    const config = {
+      id: input.connectionId ?? randomUUID(),
+      name: saved?.config.name ?? "Connection test",
+      engine: input.engine,
+      options: input.options,
+      readOnly: true,
+    };
+    return sessions.test(config, secret);
+  });
+  handle(IpcChannel.dbOpen, [id], (connectionId) => sessions.open(connectionId));
+  handle(IpcChannel.dbClose, [id], (connectionId) => sessions.close(connectionId));
+  handle(IpcChannel.dbPing, [id], (connectionId) => sessions.ping(connectionId));
+  handle(IpcChannel.dbListNamespaces, [id, objectRefSchema.optional()], (connectionId, parent) =>
+    sessions.listNamespaces(connectionId, parent),
   );
-
-  handle(IpcChannel.connectionsList, () => connections.list());
-  handle(IpcChannel.connectionsCreate, (input) => connections.create(input));
-  handle(IpcChannel.connectionsUpdate, (id, patch) => connections.update(id, patch));
-  handle(IpcChannel.connectionsDelete, (id) => connections.delete(id));
+  handle(IpcChannel.dbDescribe, [id, objectRefSchema], (connectionId, target) => sessions.describe(connectionId, target));
+  handle(
+    IpcChannel.dbRead,
+    [id, objectRefSchema, readOptionsSchema, optionalRequestIdSchema],
+    (connectionId, target, options, requestId) => sessions.read(connectionId, target, options, requestId),
+  );
+  handle(IpcChannel.dbInsert, [id, objectRefSchema, recordsSchema], (connectionId, target, records) =>
+    sessions.insert(connectionId, target, records),
+  );
+  handle(
+    IpcChannel.dbUpdate,
+    [id, objectRefSchema, recordKeySchema, dataRecordSchema],
+    (connectionId, target, key, changes) => sessions.update(connectionId, target, key, changes),
+  );
+  handle(IpcChannel.dbDelete, [id, objectRefSchema, recordKeysSchema], (connectionId, target, keys) =>
+    sessions.delete(connectionId, target, keys),
+  );
+  handle(IpcChannel.dbRunQuery, [id, queryTextSchema, optionalRequestIdSchema], (connectionId, text, requestId) =>
+    sessions.runQuery(connectionId, text, requestId),
+  );
+  handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
 }

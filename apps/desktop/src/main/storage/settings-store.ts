@@ -1,3 +1,4 @@
+import { TesseraError } from "@tessera/core";
 import { copyFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { fileStamp, readFileIfExists, writeFileAtomic } from "./files";
@@ -7,9 +8,9 @@ import { emptySettings, settingsSchema, type Settings } from "./schema";
 export const SETTINGS_FILE = "settings.json";
 
 /** Thrown for any change while the store is read-only (see `SettingsStore.warning`). */
-export class SettingsReadOnlyError extends Error {
+export class SettingsReadOnlyError extends TesseraError {
   constructor(reason: string) {
-    super(`${reason} Changes can't be saved.`);
+    super("settings-read-only", `${reason} Changes can't be saved.`);
     this.name = "SettingsReadOnlyError";
   }
 }

@@ -54,13 +54,20 @@ macOS builds run on `main` only, because macOS runners are scarce.
 
 ## Adding a database adapter
 
+`packages/adapters/memory` is a complete, small example to copy.
+
 1. Create `packages/adapters/<engine>` with a `package.json` named `@tessera/adapter-<engine>`
-   that depends on `@tessera/core` (`workspace:*`).
+   that depends on `@tessera/core` (`workspace:*`), and default-export an `AdapterFactory`.
 2. Implement `DatabaseAdapter` from `@tessera/core`. Declare honest `capabilities`; the UI
    reads them to decide which views and actions to show.
-3. Map driver errors to the error types in `@tessera/core`.
-4. Run the shared contract test suite against a real database in Docker.
-5. Register the adapter in the desktop app's adapter registry.
+3. Throw `TesseraError` with a code and a message the user can act on. Use
+   `fromNetworkError` for network failures, then map the driver's own errors (bad password,
+   permission denied, constraint violations, ...).
+4. Honour the `AbortSignal` passed to `read` and `runQuery`, so cancelling stops the work on
+   the server too.
+5. Run the shared contract test suite against a real database in Docker.
+6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts` and add the package to
+   the desktop app's dependencies.
 
 ## Decisions
 

@@ -27,6 +27,7 @@
     "vite": "^8.4.0"
   },
   "dependencies": {
+    "@tessera/adapter-memory": "workspace:*",
     "@tessera/core": "workspace:*",
     "electron-updater": "^6.8.11",
     "react": "^19.3.1",

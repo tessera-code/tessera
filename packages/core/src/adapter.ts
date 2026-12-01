@@ -19,12 +19,20 @@ export interface AdapterCapabilities {
   schemas: boolean;
 }
 
+/** Options for operations that may run long. Adapters should stop work when `signal` aborts. */
+export interface OperationOptions {
+  signal?: AbortSignal;
+}
+
 /**
  * The contract every database adapter implements. The UI and core only ever
  * talk to databases through it, so adding an engine means adding one adapter
  * package (packages/adapters/<engine>) and nothing else.
  *
  * Adapters run in Electron's main process, never in the renderer.
+ *
+ * Errors: throw `TesseraError` (see errors.ts) with a message a user can act
+ * on. `fromNetworkError` covers the common network failures.
  */
 export interface DatabaseAdapter {
   readonly engine: EngineId;
@@ -40,18 +48,19 @@ export interface DatabaseAdapter {
   listNamespaces(parent?: ObjectRef): Promise<Namespace[]>;
   describe(target: ObjectRef): Promise<ObjectInfo>;
 
-  read(target: ObjectRef, options: ReadOptions): Promise<Page>;
+  read(target: ObjectRef, options: ReadOptions, operation?: OperationOptions): Promise<Page>;
   insert(target: ObjectRef, records: DataRecord[]): Promise<WriteResult>;
   update(target: ObjectRef, key: RecordKey, changes: DataRecord): Promise<WriteResult>;
   delete(target: ObjectRef, keys: RecordKey[]): Promise<WriteResult>;
 
   /** Runs text in the engine's own query language (SQL, a Mongo shell command, a Redis command, …). */
-  runQuery(text: string): Promise<ResultSet>;
+  runQuery(text: string, operation?: OperationOptions): Promise<ResultSet>;
 }
 
 /** Creates an unconnected adapter. Each adapter package default-exports one of these. */
 export interface AdapterFactory {
   engine: EngineId;
   displayName: string;
+  capabilities: AdapterCapabilities;
   create(): DatabaseAdapter;
 }

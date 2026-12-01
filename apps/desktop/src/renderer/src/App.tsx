@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppInfo } from "../../shared/ipc";
+import { api } from "./api";
 
 /**
  * App shell: connection navigator on the left, workspace on the right.
@@ -9,7 +10,7 @@ export function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
 
   useEffect(() => {
-    window.tessera.app.getInfo().then(setInfo).catch(console.error);
+    api.app.getInfo().then(setInfo).catch(console.error);
   }, []);
 
   return (
