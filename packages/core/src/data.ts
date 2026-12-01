@@ -25,6 +25,16 @@ export interface ObjectInfo {
   /** Fields that identify one record (primary key columns, `_id`, the Redis key, …). */
   keyFields: string[];
   approximateCount?: number;
+  /** Indexes, for engines that have them. */
+  indexes?: IndexInfo[];
+}
+
+export interface IndexInfo {
+  name: string;
+  /** Indexed fields in order; expressions appear as the engine shows them. */
+  fields: string[];
+  unique: boolean;
+  primary: boolean;
 }
 
 /**
@@ -69,6 +79,30 @@ export interface WriteResult {
 
 export interface ResultSet {
   /** One entry per statement that returned rows, plus affected counts for the rest. */
-  results: { fields: FieldInfo[]; records: DataRecord[]; affected?: number }[];
+  results: StatementResult[];
   durationMs: number;
+}
+
+export interface StatementResult {
+  fields: FieldInfo[];
+  records: DataRecord[];
+  affected?: number;
+  /** True when the statement returned more rows than the adapter keeps; `records` holds the first ones. */
+  truncated?: boolean;
+}
+
+/**
+ * Several edits to one table, applied together by `applyChanges`: deletes
+ * first, then updates, then inserts (so a deleted key can be inserted again).
+ */
+export interface ChangeSet {
+  deletes?: RecordKey[];
+  updates?: { key: RecordKey; changes: DataRecord }[];
+  inserts?: DataRecord[];
+}
+
+export interface ChangeSetResult {
+  deleted: number;
+  updated: number;
+  inserted: number;
 }

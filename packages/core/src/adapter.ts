@@ -1,5 +1,7 @@
 import type { ConnectionConfig, EngineId } from "./connection.js";
 import type {
+  ChangeSet,
+  ChangeSetResult,
   DataRecord,
   Namespace,
   ObjectInfo,
@@ -55,6 +57,12 @@ export interface DatabaseAdapter {
 
   /** Runs text in the engine's own query language (SQL, a Mongo shell command, a Redis command, …). */
   runQuery(text: string, operation?: OperationOptions): Promise<ResultSet>;
+
+  /**
+   * Applies all changes in one transaction: either all of them happen or none
+   * do. Required when `capabilities.transactions` is true, absent otherwise.
+   */
+  applyChanges?(target: ObjectRef, changes: ChangeSet): Promise<ChangeSetResult>;
 }
 
 /** Creates an unconnected adapter. Each adapter package default-exports one of these. */
