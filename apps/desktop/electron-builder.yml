@@ -32,6 +32,6 @@ linux:
   category: Development
 publish:
   provider: github
-  owner: tessera-developer
+  owner: tessera-code
   repo: tessera
   releaseType: release
