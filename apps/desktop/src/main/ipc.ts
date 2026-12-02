@@ -124,5 +124,12 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
   handle(IpcChannel.dbApplyChanges, [id, objectRefSchema, changeSetSchema], (connectionId, target, changes) =>
     sessions.applyChanges(connectionId, target, changes),
   );
+  handle(IpcChannel.dbGetDocument, [id, objectRefSchema, recordKeySchema], (connectionId, target, key) => sessions.getDocument(connectionId, target, key));
+  handle(IpcChannel.dbReplaceDocument, [id, objectRefSchema, recordKeySchema, dataRecordSchema], (connectionId, target, key, document) =>
+    sessions.replaceDocument(connectionId, target, key, document),
+  );
+  handle(IpcChannel.dbInsertDocument, [id, objectRefSchema, dataRecordSchema], (connectionId, target, document) =>
+    sessions.insertDocument(connectionId, target, document),
+  );
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
 }

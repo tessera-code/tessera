@@ -21,6 +21,7 @@ import {
   duplicateValues,
   editText,
   isDeleted,
+  keyOf,
   noEdits,
   parseEditValue,
   removeInserts,
@@ -33,6 +34,7 @@ import {
 import { FilterBar } from "./FilterBar";
 import { clipboardText, displayCell, toTsv, type CellKind } from "./format";
 import { filterForValue, nextSort, sortRows, type Sort } from "./query-model";
+import { DocumentDialog } from "./DocumentDialog";
 import { ReviewDialog } from "./ReviewDialog";
 import { cellCount, contains, moveSelection, rangeOf, rowSelection, selectedValues, type Selection } from "./selection";
 import { useTableData } from "./useTableData";
@@ -128,6 +130,8 @@ interface GridEditing {
   readOnly: boolean;
   /** Whether the engine applies staged edits in one transaction. */
   transactional: boolean;
+  /** Whether rows are documents that open in the document editor. */
+  documents?: boolean | undefined;
   onDirtyChange?: ((changes: number) => void) | undefined;
 }
 
@@ -141,6 +145,7 @@ export function DataGrid({
   info,
   readOnly,
   transactional,
+  documents,
   onNotice,
   onDirtyChange,
 }: GridEditing & { onNotice: (text: string) => void }) {
@@ -155,7 +160,7 @@ export function DataGrid({
       onSortChange={setSort}
       filters={filters}
       onFiltersChange={setFilters}
-      edit={{ connectionId, target, info, readOnly, transactional, onDirtyChange }}
+      edit={{ connectionId, target, info, readOnly, transactional, documents, onDirtyChange }}
       onNotice={onNotice}
     />
   );
@@ -443,6 +448,21 @@ function GridView({
     copy(JSON.stringify(records, null, 2), `${records.length.toLocaleString()} ${records.length === 1 ? "row" : "rows"} copied as JSON`);
   };
 
+  // --- document editor (document databases) ---
+  // Saving a document writes it straight away, so it waits until staged grid edits are applied or discarded.
+  const documents = edit?.documents === true && !!edit.info && edit.target.kind !== "view" ? edit : undefined;
+  const documentsBlocked = pending > 0 ? "Apply or discard the staged changes first." : undefined;
+  const [docEditor, setDocEditor] = useState<{ key?: DataRecord } | null>(null);
+  const openDocument = (row: number) => {
+    const r = rowAt(row);
+    if (!documents || r?.kind !== "row" || documentsBlocked) return;
+    setDocEditor({ key: keyOf(r.record, keyFields) });
+  };
+  const selectedDocumentRow = (() => {
+    const picked = selection ? selectedRows() : [];
+    return picked.length === 1 && picked[0]!.kind === "row" && selection ? rangeOf(selection).top : undefined;
+  })();
+
   // --- value viewer / editor, menus ---
   const [viewing, setViewing] = useState<{ row: number; column: string } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -462,6 +482,7 @@ function GridView({
       { label: "Copy rows as JSON", onSelect: copyJson },
       { label: editable ? "Edit value…" : "View value", onSelect: () => setViewing({ row, column }) },
     ];
+    if (documents && r?.kind === "row" && !documentsBlocked) items.push({ label: "Open document…", onSelect: () => openDocument(row) });
     if (r?.kind === "row" && setFilters) {
       items.push(
         { label: "Filter by this value", onSelect: () => addFilter(filterForValue(column, value)) },
@@ -627,6 +648,14 @@ function GridView({
         onUndo={undo}
         onDiscard={discard}
         onReview={() => setReviewing(true)}
+        documents={
+          documents && {
+            blocked: documentsBlocked,
+            canOpen: selectedDocumentRow !== undefined,
+            onOpen: () => selectedDocumentRow !== undefined && openDocument(selectedDocumentRow),
+            onNew: () => setDocEditor({}),
+          }
+        }
       />
 
       {data.error && rows.length === 0 && inserts.length === 0 ? (
@@ -746,6 +775,7 @@ function GridView({
                       onMouseEnter={() => {
                         if (dragging.current === "rows" && selRef.current) setSelection(rowSelection(selRef.current.anchor.row, item.index, visibleIds.length));
                       }}
+                      onDoubleClick={() => openDocument(item.index)}
                     >
                       {r.kind === "insert" ? "+" : deleted ? "−" : (loadedIndex + 1).toLocaleString()}
                     </div>
@@ -882,6 +912,24 @@ function GridView({
           }}
         />
       )}
+      {docEditor && documents && (
+        <DocumentDialog
+          connectionId={documents.connectionId}
+          target={documents.target}
+          docKey={docEditor.key}
+          fields={fields}
+          readOnly={documents.readOnly}
+          onDone={(message) => {
+            setDocEditor(null);
+            onNotice(message);
+            data.reload?.();
+          }}
+          onClose={() => {
+            setDocEditor(null);
+            scrollRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {reviewing && edit && (
         <ReviewDialog
           connectionId={edit.connectionId}
@@ -909,6 +957,7 @@ function EditBar({
   onUndo,
   onDiscard,
   onReview,
+  documents,
 }: {
   policy: EditPolicy;
   pending: number;
@@ -919,10 +968,31 @@ function EditBar({
   onUndo: () => void;
   onDiscard: () => void;
   onReview: () => void;
+  /** Document databases: open the selected document, or create one, in the document editor. */
+  documents?: { blocked?: string | undefined; canOpen: boolean; onOpen: () => void; onNew: () => void } | false | undefined;
 }) {
-  if (!policy.insert && !policy.update && !policy.reason) return null;
+  if (!policy.insert && !policy.update && !policy.reason && !documents) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5 text-xs">
+      {documents && (
+        <>
+          {policy.insert && (
+            <Button variant="ghost" className="px-2 py-0.5 text-xs" onClick={documents.onNew} disabled={!!documents.blocked} title={documents.blocked ?? "Add a document, written as JSON"}>
+              + Document
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            className="px-2 py-0.5 text-xs"
+            onClick={documents.onOpen}
+            disabled={!documents.canOpen || !!documents.blocked}
+            title={documents.blocked ?? "Open the selected document as JSON (or double-click its row number)"}
+          >
+            Open document
+          </Button>
+          <span className="mx-1 h-4 border-l border-border" aria-hidden />
+        </>
+      )}
       {policy.insert && (
         <Button variant="ghost" className="px-2 py-0.5 text-xs" onClick={onAdd} title="Add a row (Insert)">
           + Row

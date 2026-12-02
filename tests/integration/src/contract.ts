@@ -311,6 +311,38 @@ export function defineAdapterContract(
       });
     });
 
+    describe("document editing", () => {
+      const has = () => adapter.capabilities.documentEditing === true;
+
+      it("offers the document methods exactly when it declares documentEditing", () => {
+        for (const method of [adapter.getDocument, adapter.replaceDocument, adapter.insertDocument]) {
+          expect(typeof method === "function").toBe(has());
+        }
+      });
+
+      it("reads one document, and reports a missing one as not-found", async (ctx) => {
+        if (!has()) return ctx.skip();
+        expect(await adapter.getDocument!(target(), { [key()]: 5 })).toMatchObject({ name: "name-005" });
+        await expectCode(adapter.getDocument!(target(), { [key()]: 99_999 }), "not-found");
+      });
+
+      it("replaces a whole document, removing fields left out and keeping the key", async (ctx) => {
+        if (!has()) return ctx.skip();
+        expect(await adapter.replaceDocument!(target(), { [key()]: 5 }, { name: "replaced" })).toEqual({ affected: 1 });
+        const [row] = await readAll({ filters: [{ field: key(), op: "eq", value: 5 }] });
+        expect(row?.["name"]).toBe("replaced");
+        expect(row?.["score"] ?? null).toBeNull();
+        await expectCode(adapter.replaceDocument!(target(), { [key()]: 99_999 }, { name: "ghost" }), "not-found");
+      });
+
+      it("inserts a document and returns its key", async (ctx) => {
+        if (!has()) return ctx.skip();
+        expect(await adapter.insertDocument!(target(), { [key()]: 2000, name: "doc", tags: ["a", "b"] })).toEqual({ [key()]: 2000 });
+        expect(await adapter.getDocument!(target(), { [key()]: 2000 })).toMatchObject({ name: "doc", tags: ["a", "b"] });
+        await expectCode(adapter.insertDocument!(target(), { [key()]: 1, name: "dup" }), "constraint-violation");
+      });
+    });
+
     describe("queries", () => {
       it("runs a query and returns its rows and fields", async () => {
         const result = await adapter.runQuery(fixture.queries.selectAll);

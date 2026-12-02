@@ -31,6 +31,8 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "sql",
   transactions: false,
   schemas: false,
+  // Lets the document editor be tried without a MongoDB server.
+  documentEditing: true,
 };
 
 const QUERY_HELP = "The memory adapter understands: SELECT * FROM <table>, SLEEP <ms>, FAIL <error-code>.";
@@ -144,6 +146,32 @@ export class MemoryAdapter implements DatabaseAdapter {
     return { affected: before - table.rows.length };
   }
 
+  // Document editing: rows as documents. New fields are added to the table, as a schemaless store would allow.
+
+  async getDocument(target: ObjectRef, key: RecordKey): Promise<DataRecord> {
+    const row = this.table(target).rows.find((r) => sameKey(r, key));
+    if (!row) throw new TesseraError("not-found", `No row with ${describeKey(key)}.`);
+    return structuredClone(row);
+  }
+
+  async replaceDocument(target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult> {
+    const table = this.table(target);
+    const index = table.rows.findIndex((r) => sameKey(r, key));
+    if (index < 0) throw new TesseraError("not-found", `No row with ${describeKey(key)}.`);
+    const next = { ...key, ...document };
+    if (!sameKey(next, key)) throw new TesseraError("invalid-input", "The key can't be changed.");
+    addFields(table, next);
+    table.rows[index] = { ...Object.fromEntries(table.fields.map((f) => [f.name, null])), ...structuredClone(next) };
+    return { affected: 1 };
+  }
+
+  async insertDocument(target: ObjectRef, document: DataRecord): Promise<RecordKey> {
+    const table = this.table(target);
+    addFields(table, document);
+    await this.insert(target, [structuredClone(document)]);
+    return pick(document, table.keyFields);
+  }
+
   /** Everything the memory adapter's query language does is a read. */
   analyzeQuery(text: string): StatementAnalysis[] {
     return text
@@ -222,6 +250,13 @@ export type { Table } from "./seed.js";
 
 function notFound(ref: ObjectRef): TesseraError {
   return new TesseraError("not-found", `"${ref.path.join(".")}" doesn't exist.`);
+}
+
+/** Adds fields a document has that the table doesn't, as nullable JSON. */
+function addFields(table: Table, record: DataRecord): void {
+  for (const name of Object.keys(record)) {
+    if (!table.fields.some((f) => f.name === name)) table.fields.push({ name, type: "json", nullable: true, isPrimaryKey: false });
+  }
 }
 
 function assertField(table: Table, field: string): void {

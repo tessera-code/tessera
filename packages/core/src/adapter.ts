@@ -19,6 +19,8 @@ export interface AdapterCapabilities {
   queryLanguage: "sql" | "mongo" | "redis" | "cql" | "partiql";
   transactions: boolean;
   schemas: boolean;
+  /** Whole documents can be read and written as Extended JSON (getDocument, replaceDocument, insertDocument). */
+  documentEditing?: boolean;
 }
 
 /** Options for operations that may run long. Adapters should stop work when `signal` aborts. */
@@ -79,6 +81,21 @@ export interface DatabaseAdapter {
    * the query editor. SQL adapters can use `analyzeSql`.
    */
   analyzeQuery?(text: string): StatementAnalysis[];
+
+  /**
+   * Document databases, for the document editor: one document as relaxed
+   * Extended JSON (`{ "$oid": "…" }`, `{ "$date": "…" }`), which keeps every
+   * type, unlike the grid's values. Throws `not-found` when it is gone.
+   * Present exactly when `capabilities.documentEditing` is true.
+   */
+  getDocument?(target: ObjectRef, key: RecordKey): Promise<DataRecord>;
+  /**
+   * Replaces a whole document (fields left out are removed). The key may be
+   * left out of `document`; changing it is refused.
+   */
+  replaceDocument?(target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult>;
+  /** Inserts a document given as Extended JSON, returning its key (as the grid shows it). */
+  insertDocument?(target: ObjectRef, document: DataRecord): Promise<RecordKey>;
 }
 
 /** One statement of a query, as `analyzeQuery` sees it. */
