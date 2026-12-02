@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
 import { Button, Spinner } from "../components/ui";
 import { EngineBadge } from "./EngineBadge";
@@ -20,19 +20,29 @@ export interface SidebarProps {
   onStartRename: (id: string) => void;
   onDelete: (id: string) => void;
   onNew: () => void;
+  onSettings: () => void;
+  /** Shown at the bottom, e.g. update progress. */
+  footer?: ReactNode;
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { connections, warning, onNew } = props;
+  const { connections, warning, onNew, onSettings, footer } = props;
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-border bg-panel">
       <div className="flex items-center justify-between px-4 pb-2 pt-4">
         <h1 className="text-lg font-semibold tracking-tight">Tessera</h1>
-        <Button variant="ghost" className="px-2" onClick={onNew} aria-label="New connection" title="New connection">
-          <span aria-hidden className="text-lg leading-none">
-            +
-          </span>
-        </Button>
+        <div className="flex items-center">
+          <Button variant="ghost" className="px-2" onClick={onSettings} aria-label="Settings" title="Settings">
+            <span aria-hidden className="text-base leading-none">
+              ⚙
+            </span>
+          </Button>
+          <Button variant="ghost" className="px-2" onClick={onNew} aria-label="New connection" title="New connection">
+            <span aria-hidden className="text-lg leading-none">
+              +
+            </span>
+          </Button>
+        </div>
       </div>
       {warning && (
         <p role="status" className="mx-3 mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
@@ -41,7 +51,7 @@ export function Sidebar(props: SidebarProps) {
       )}
       <h2 className="px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted">Connections</h2>
       {connections.length === 0 ? (
-        <p className="px-4 py-2 text-sm text-muted">No connections yet.</p>
+        <p className="flex-1 px-4 py-2 text-sm text-muted">No connections yet.</p>
       ) : (
         <ul className="flex-1 overflow-y-auto px-2 pb-4" aria-label="Connections">
           {connections.map((c) => (
@@ -49,6 +59,7 @@ export function Sidebar(props: SidebarProps) {
           ))}
         </ul>
       )}
+      {footer}
     </aside>
   );
 }

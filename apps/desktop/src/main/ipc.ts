@@ -23,6 +23,7 @@ import {
   runQueryOptionsSchema,
 } from "./ipc-schemas";
 import type { SessionManager } from "./sessions/session-manager";
+import type { UpdateService } from "./updater";
 
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   const devServerUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
@@ -43,9 +44,10 @@ export interface IpcDependencies {
   connections: ConnectionService;
   sessions: SessionManager;
   registry: AdapterRegistry;
+  updates: UpdateService;
 }
 
-export function registerIpc({ connections, sessions, registry }: IpcDependencies): void {
+export function registerIpc({ connections, sessions, registry, updates }: IpcDependencies): void {
   const id = connectionIdSchema;
   const unchecked = z.unknown();
 
@@ -55,6 +57,12 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
     platform: process.platform,
     electron: process.versions.electron,
   }));
+
+  // Updates from GitHub Releases (see updater.ts).
+  handle(IpcChannel.updatesStatus, [], () => updates.status());
+  handle(IpcChannel.updatesCheck, [], () => updates.check());
+  handle(IpcChannel.updatesSetChannel, [z.enum(["stable", "beta"])], (channel) => updates.setChannel(channel));
+  handle(IpcChannel.updatesInstall, [], () => updates.install());
 
   // Connections. Deleting one, or changing how it connects, closes its open
   // session, so the next open uses the new settings. Renaming doesn't.
