@@ -122,6 +122,20 @@ export class SessionManager {
     return this.call(connectionId, (a) => a.delete(target, keys), { write: true });
   }
 
+  // Whole documents, for the document editor (engines with capabilities.documentEditing).
+
+  getDocument(connectionId: string, target: ObjectRef, key: RecordKey): Promise<DataRecord> {
+    return this.call(connectionId, (a) => documentMethod(a, "getDocument").call(a, target, key));
+  }
+
+  replaceDocument(connectionId: string, target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult> {
+    return this.call(connectionId, (a) => documentMethod(a, "replaceDocument").call(a, target, key, document), { write: true });
+  }
+
+  insertDocument(connectionId: string, target: ObjectRef, document: DataRecord): Promise<RecordKey> {
+    return this.call(connectionId, (a) => documentMethod(a, "insertDocument").call(a, target, document), { write: true });
+  }
+
   previewChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<string[] | null> {
     return this.call(connectionId, async (a) => (a.previewChanges ? a.previewChanges(target, changes) : null));
   }
@@ -307,4 +321,11 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
       },
     );
   });
+}
+
+/** An adapter's document method, or `unsupported` for engines without document editing. */
+function documentMethod<K extends "getDocument" | "replaceDocument" | "insertDocument">(adapter: DatabaseAdapter, name: K): NonNullable<DatabaseAdapter[K]> {
+  const method = adapter[name];
+  if (!method) throw new TesseraError("unsupported", "This database doesn't support editing whole documents.");
+  return method as NonNullable<DatabaseAdapter[K]>;
 }

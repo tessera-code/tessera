@@ -173,6 +173,7 @@ function Workspace({
                 onNotice={setNotice}
                 readOnly={connection.readOnly}
                 transactional={engine?.capabilities.transactions ?? false}
+                documents={engine?.capabilities.documentEditing ?? false}
                 onDirtyChange={(n) => setDirty((d) => (d[tab.id] === n ? d : { ...d, [tab.id]: n }))}
               />
             ) : (

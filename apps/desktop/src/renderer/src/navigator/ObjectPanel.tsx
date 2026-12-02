@@ -40,6 +40,7 @@ export function ObjectPanel({
   onNotice,
   readOnly,
   transactional,
+  documents,
   onDirtyChange,
 }: {
   connectionId: string;
@@ -49,6 +50,8 @@ export function ObjectPanel({
   onNotice: (text: string) => void;
   readOnly: boolean;
   transactional: boolean;
+  /** Whether documents can be opened and edited as JSON (document databases). */
+  documents: boolean;
   onDirtyChange?: (changes: number) => void;
 }) {
   const key = JSON.stringify(target.path);
@@ -94,6 +97,7 @@ export function ObjectPanel({
           info={info.state === "ok" ? info.value : undefined}
           readOnly={readOnly}
           transactional={transactional}
+          documents={documents}
           onNotice={onNotice}
           onDirtyChange={onDirtyChange}
         />

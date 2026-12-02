@@ -36,6 +36,9 @@ const api: TesseraBridge = {
       ipcRenderer.invoke(IpcChannel.dbRunQuery, connectionId, text, requestId, options),
     previewChanges: (connectionId, target, changes) => ipcRenderer.invoke(IpcChannel.dbPreviewChanges, connectionId, target, changes),
     applyChanges: (connectionId, target, changes) => ipcRenderer.invoke(IpcChannel.dbApplyChanges, connectionId, target, changes),
+    getDocument: (connectionId, target, key) => ipcRenderer.invoke(IpcChannel.dbGetDocument, connectionId, target, key),
+    replaceDocument: (connectionId, target, key, document) => ipcRenderer.invoke(IpcChannel.dbReplaceDocument, connectionId, target, key, document),
+    insertDocument: (connectionId, target, document) => ipcRenderer.invoke(IpcChannel.dbInsertDocument, connectionId, target, document),
     cancel: (requestId) => ipcRenderer.invoke(IpcChannel.dbCancel, requestId),
   },
 };

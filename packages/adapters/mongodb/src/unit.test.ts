@@ -192,3 +192,19 @@ describe("shell values and previews", () => {
     expect(() => toBson(parseMongoValue('ObjectId("nope")'))).toThrow(/isn't valid/);
   });
 });
+
+describe("documents for the editor", () => {
+  it("round-trip through Extended JSON, keeping number types the JSON can't show", async () => {
+    const { fromDocumentJson, keepNumberTypes, sameId, toDocumentJson } = await import("./documents.js");
+    const id = new ObjectId("65f1c0ffee00000000000001");
+    const before = { _id: id, price: new Double(2), n: new Int32(3), big: Long.fromNumber(7), nested: { d: new Double(1) }, list: [new Double(5)] };
+    const json = toDocumentJson(before);
+    expect(json).toEqual({ _id: { $oid: "65f1c0ffee00000000000001" }, price: 2, n: 3, big: 7, nested: { d: 1 }, list: [5] });
+    const after = keepNumberTypes(fromDocumentJson({ ...json, price: 4, added: 1 }), before);
+    expect(after).toEqual({ _id: id, price: new Double(4), n: 3, big: Long.fromNumber(7), nested: { d: new Double(1) }, list: [new Double(5)], added: 1 });
+    expect(sameId(id, new ObjectId("65f1c0ffee00000000000001"))).toBe(true);
+    expect(sameId(id, "65f1c0ffee00000000000001")).toBe(false);
+    expect(() => fromDocumentJson([] as never)).toThrow(/JSON object/);
+    expect(() => fromDocumentJson({ _id: { $oid: "nope" } })).toThrow(/Extended JSON/);
+  });
+});

@@ -31,7 +31,8 @@ import { mapMongoError, type ErrorContext } from "./errors.js";
 import { clientConfig, connectionFields, describeServer, parseSettings, type MongoSettings } from "./options.js";
 import { RAW_BSON, runStatement, type ShellSession } from "./shell.js";
 import { shellLiteral } from "./preview.js";
-import { assertFieldName, escapeRegex, fromCell, inferFields, keyMatch, literalValue, toRecord } from "./values.js";
+import { fromDocumentJson, keepNumberTypes, sameId, toDocumentJson } from "./documents.js";
+import { assertFieldName, escapeRegex, fromCell, inferFields, keyMatch, literalValue, toCell, toRecord } from "./values.js";
 
 /** Largest page `read` returns, whatever the caller asks for. */
 export const MAX_PAGE_SIZE = 1000;
@@ -56,6 +57,7 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "mongo",
   transactions: false,
   schemas: false,
+  documentEditing: true,
 };
 
 interface Shape {
@@ -209,6 +211,49 @@ export class MongoAdapter implements DatabaseAdapter {
       const result = await coll.insertMany(docs, { ordered: true });
       this.forget(state, target);
       return { affected: result.insertedCount };
+    });
+  }
+
+  async getDocument(target: ObjectRef, key: RecordKey): Promise<DataRecord> {
+    const state = this.connected();
+    return this.run(state, "read", async () => {
+      const shape = await this.shape(state, target);
+      const doc = await this.collection(state, target).findOne(keyFilter(key, shape.fields), RAW_BSON);
+      if (!doc) throw gone();
+      return toDocumentJson(doc);
+    });
+  }
+
+  async replaceDocument(target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult> {
+    const state = this.connected();
+    this.assertWritable(state);
+    const next = fromDocumentJson(document);
+    return this.run(state, "write", async () => {
+      const coll = this.collection(state, target);
+      const shape = await this.shape(state, target);
+      const filter = keyFilter(key, shape.fields);
+      const before = await coll.findOne(filter, RAW_BSON);
+      if (!before) throw gone();
+      if (!Object.hasOwn(next, "_id")) next["_id"] = before["_id"];
+      else if (!sameId(next["_id"], before["_id"])) {
+        throw new TesseraError("invalid-input", "A document's _id can't be changed. To copy it under a new _id, insert a new document instead.");
+      }
+      keepNumberTypes(next, before);
+      const result = await coll.replaceOne(filter, next);
+      this.forget(state, target);
+      if (result.matchedCount === 0) throw gone();
+      return { affected: result.matchedCount };
+    });
+  }
+
+  async insertDocument(target: ObjectRef, document: DataRecord): Promise<RecordKey> {
+    const state = this.connected();
+    this.assertWritable(state);
+    const doc = fromDocumentJson(document);
+    return this.run(state, "write", async () => {
+      const result = await this.collection(state, target).insertOne(doc);
+      this.forget(state, target);
+      return { _id: toCell(result.insertedId) };
     });
   }
 
@@ -366,6 +411,8 @@ const factory: AdapterFactory = {
 export default factory;
 
 // --- helpers ---
+
+const gone = () => new TesseraError("not-found", "This document no longer exists. It may have been deleted elsewhere; reload and try again.");
 
 function context(settings: MongoSettings, operation: ErrorContext["operation"], tls?: boolean): ErrorContext {
   return { operation, server: describeServer(settings), user: settings.user, tls };

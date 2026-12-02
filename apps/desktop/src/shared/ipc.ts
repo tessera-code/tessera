@@ -88,6 +88,12 @@ export interface TesseraApi {
      * throw on failure; others apply each change and report the ones that failed.
      */
     applyChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<ApplyChangesResult>;
+    /** Document databases: one whole document as Extended JSON (see `DatabaseAdapter.getDocument`). */
+    getDocument(connectionId: string, target: ObjectRef, key: RecordKey): Promise<DataRecord>;
+    /** Replaces a whole document; fields left out are removed. */
+    replaceDocument(connectionId: string, target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult>;
+    /** Inserts a document given as Extended JSON; resolves to its key. */
+    insertDocument(connectionId: string, target: ObjectRef, document: DataRecord): Promise<RecordKey>;
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
   };
@@ -243,5 +249,8 @@ export const IpcChannel = {
   dbRunQuery: "db:run-query",
   dbPreviewChanges: "db:preview-changes",
   dbApplyChanges: "db:apply-changes",
+  dbGetDocument: "db:get-document",
+  dbReplaceDocument: "db:replace-document",
+  dbInsertDocument: "db:insert-document",
   dbCancel: "db:cancel",
 } as const;
