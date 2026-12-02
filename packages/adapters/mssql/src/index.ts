@@ -555,6 +555,8 @@ function runBatch(pool: sql.ConnectionPool, batch: string, signal: AbortSignal |
       if (failed) return reject(mapMssqlError(failed, ctx));
       resolve(results);
     });
-    request.query(batch);
+    // A plain batch, not sp_executesql (which query() uses): temporary tables
+    // and other session state then outlive the batch, as in SSMS.
+    request.batch(batch);
   });
 }
