@@ -31,7 +31,7 @@ export const FILTER_OPS: { op: Filter["op"]; label: string; needsValue: boolean 
 
 export const opLabel = (op: Filter["op"]): string => FILTER_OPS.find((o) => o.op === op)?.label ?? op;
 
-const NUMERIC = /^(?:numeric|decimal|money|bigint|smallint|integer|int\d?|real|double|float\d?|number|long|serial|bigserial)\b/i;
+const NUMERIC = /^(?:numeric|decimal|money|bigint|smallint|mediumint|tinyint|integer|int\d?|real|double|float\d?|number|long|serial|bigserial)\b/i;
 const BOOLEAN = /^bool/i;
 
 /**

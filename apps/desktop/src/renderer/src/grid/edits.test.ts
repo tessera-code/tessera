@@ -104,3 +104,12 @@ describe("describeChanges", () => {
     ]);
   });
 });
+
+describe("MySQL types", () => {
+  it("treats TINYINT(1) as a boolean that takes true/false or numbers", () => {
+    expect(parseEditValue("true", { type: "tinyint(1)" })).toEqual({ value: 1 });
+    expect(parseEditValue("0", { type: "tinyint(1)" })).toEqual({ value: 0 });
+    expect(parseEditValue("7", { type: "tinyint unsigned" })).toEqual({ value: 7 });
+    expect(parseEditValue("x", { type: "mediumint" })).toEqual({ error: "Enter a number." });
+  });
+});
