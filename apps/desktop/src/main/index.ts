@@ -7,7 +7,10 @@ import { SessionManager } from "./sessions/session-manager";
 import { electronCipher } from "./storage/electron-cipher";
 import { SecretStore } from "./storage/secret-store";
 import { SettingsStore } from "./storage/settings-store";
-import { initAutoUpdates } from "./updater";
+import electronUpdater from "electron-updater";
+import { IpcChannel, type UpdateChannel } from "../shared/ipc";
+import { installMenu } from "./menu";
+import { parseChannel, UpdateService, type Updater } from "./updater";
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -57,7 +60,7 @@ function createWindow(): void {
 }
 
 /** Loads saved settings and passwords from the user's data folder. */
-async function openStores(): Promise<ConnectionService> {
+async function openStores(): Promise<{ connections: ConnectionService; settings: SettingsStore }> {
   const dir = app.getPath("userData");
   const [settings, secrets] = await Promise.all([
     SettingsStore.open({ dir }),
@@ -65,7 +68,27 @@ async function openStores(): Promise<ConnectionService> {
   ]);
   const connections = new ConnectionService(settings, secrets);
   await connections.pruneSecrets();
-  return connections;
+  return { connections, settings };
+}
+
+/** Updates from GitHub Releases, reported to every window. */
+function createUpdates(settings: SettingsStore): UpdateService {
+  return new UpdateService({
+    updater: electronUpdater.autoUpdater as unknown as Updater,
+    version: app.getVersion(),
+    channel: {
+      get: () => parseChannel(settings.get().preferences["updateChannel"]),
+      set: async (channel: UpdateChannel) => {
+        await settings.update((draft) => {
+          draft.preferences["updateChannel"] = channel;
+        });
+      },
+    },
+    unsupported: app.isPackaged ? undefined : "Updates are off in development builds.",
+    notify: (status) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannel.eventUpdateStatus, status);
+    },
+  });
 }
 
 /**
@@ -90,8 +113,9 @@ function closeSessionsOnQuit(sessions: SessionManager): void {
 
 void app.whenReady().then(async () => {
   let connections: ConnectionService;
+  let settings: SettingsStore;
   try {
-    connections = await openStores();
+    ({ connections, settings } = await openStores());
   } catch (err) {
     dialog.showErrorBox(
       "Tessera can't start",
@@ -103,10 +127,15 @@ void app.whenReady().then(async () => {
 
   const registry = createRegistry({ dev: !app.isPackaged });
   const sessions = new SessionManager({ registry, connections });
-  registerIpc({ connections, sessions, registry });
+  const updates = createUpdates(settings);
+  registerIpc({ connections, sessions, registry, updates });
   closeSessionsOnQuit(sessions);
+  installMenu(() => {
+    void updates.check();
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannel.eventShowUpdates);
+  });
   createWindow();
-  initAutoUpdates();
+  updates.start();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

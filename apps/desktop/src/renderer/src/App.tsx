@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppInfo, ConnectionSummary, EngineInfo } from "../../shared/ipc";
-import { api, ApiError } from "./api";
+import { api, ApiError, events } from "./api";
 import { Button, Dialog, Menu, Spinner, type MenuItem } from "./components/ui";
 import { ConnectionForm } from "./connections/ConnectionForm";
 import { ConnectionView } from "./connections/ConnectionView";
@@ -8,6 +8,7 @@ import { DeleteDialog, PasswordDialog } from "./connections/dialogs";
 import { changesConnection, toInput, toPatch, unsavedPassword, type FormState } from "./connections/form-model";
 import { Sidebar } from "./connections/Sidebar";
 import { toIpcError, useConnections } from "./connections/useConnections";
+import { SettingsDialog, UpdateFooter, useUpdates } from "./settings/Updates";
 
 type View = { kind: "welcome" } | { kind: "new" } | { kind: "edit"; id: string } | { kind: "connection"; id: string };
 
@@ -16,6 +17,10 @@ export function App() {
   const connections = useConnections();
   const { list, engines, engineById, statusOf } = connections;
   const [view, setView] = useState<View>({ kind: "welcome" });
+  const updates = useUpdates();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // "Check for Updates…" in the app menu opens Settings, where the check's progress shows.
+  useEffect(() => events.onShowUpdates(() => setSettingsOpen(true)), []);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ConnectionSummary | null>(null);
@@ -176,7 +181,10 @@ export function App() {
         onStartRename={setRenamingId}
         onDelete={(id) => setDeleting(find(id) ?? null)}
         onNew={() => setView({ kind: "new" })}
+        onSettings={() => setSettingsOpen(true)}
+        footer={<UpdateFooter status={updates} />}
       />
+      {settingsOpen && <SettingsDialog status={updates} onClose={() => setSettingsOpen(false)} />}
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         {view.kind === "new" || (view.kind === "edit" && selected) ? (
           engines.length === 0 ? (

@@ -31,6 +31,15 @@ export interface TesseraApi {
   app: {
     getInfo(): Promise<AppInfo>;
   };
+  updates: {
+    status(): Promise<UpdateStatus>;
+    /** Checks GitHub Releases now. A newer version downloads in the background. */
+    check(): Promise<UpdateStatus>;
+    /** Saves the channel and checks it. */
+    setChannel(channel: UpdateChannel): Promise<UpdateStatus>;
+    /** Restarts into the downloaded update (state "ready"). */
+    install(): Promise<void>;
+  };
   connections: {
     list(): Promise<ConnectionList>;
     create(input: ConnectionInput): Promise<ConnectionSummary>;
@@ -97,6 +106,37 @@ export interface TesseraApi {
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
   };
+}
+
+/** Stable: normal releases. Beta: also GitHub pre-releases. */
+export type UpdateChannel = "stable" | "beta";
+
+export type UpdateState =
+  /** Development builds and the like: `reason` says why. */
+  | { state: "unsupported"; reason: string }
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "up-to-date"; checkedAt: number }
+  | { state: "downloading"; version: string; percent: number }
+  /** Downloaded: installs on restart (or when the app next quits). */
+  | { state: "ready"; version: string }
+  | { state: "error"; message: string; checkedAt: number };
+
+export interface UpdateStatus {
+  /** The running version. */
+  current: string;
+  channel: UpdateChannel;
+  update: UpdateState;
+}
+
+/**
+ * Events main sends to the UI, exposed by preload as `window.tesseraEvents`.
+ * Each `on…` returns a function that stops listening.
+ */
+export interface TesseraEvents {
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
+  /** "Check for Updates…" in the app menu: show the update status. */
+  onShowUpdates(listener: () => void): () => void;
 }
 
 export interface AppInfo {
@@ -228,6 +268,13 @@ export type TesseraBridge = Bridged<TesseraApi>;
 /** IPC channel names, kept in one place so main and preload can't drift apart. */
 export const IpcChannel = {
   appGetInfo: "app:get-info",
+  updatesStatus: "updates:status",
+  updatesCheck: "updates:check",
+  updatesSetChannel: "updates:set-channel",
+  updatesInstall: "updates:install",
+  // Main → UI events.
+  eventUpdateStatus: "event:update-status",
+  eventShowUpdates: "event:show-updates",
   connectionsList: "connections:list",
   connectionsCreate: "connections:create",
   connectionsUpdate: "connections:update",

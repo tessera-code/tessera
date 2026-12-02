@@ -1,11 +1,17 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IpcChannel, type TesseraBridge } from "../shared/ipc";
+import { IpcChannel, type TesseraBridge, type TesseraEvents, type UpdateStatus } from "../shared/ipc";
 
 // Every handler in main resolves to an IpcResult and never throws, so these
 // just forward. The renderer unwraps results with `unwrapBridge`.
 const api: TesseraBridge = {
   app: {
     getInfo: () => ipcRenderer.invoke(IpcChannel.appGetInfo),
+  },
+  updates: {
+    status: () => ipcRenderer.invoke(IpcChannel.updatesStatus),
+    check: () => ipcRenderer.invoke(IpcChannel.updatesCheck),
+    setChannel: (channel) => ipcRenderer.invoke(IpcChannel.updatesSetChannel, channel),
+    install: () => ipcRenderer.invoke(IpcChannel.updatesInstall),
   },
   connections: {
     list: () => ipcRenderer.invoke(IpcChannel.connectionsList),
@@ -44,3 +50,17 @@ const api: TesseraBridge = {
 };
 
 contextBridge.exposeInMainWorld("tessera", api);
+
+/** Subscribes to one main → UI channel; the UI gets only the payload, never the IPC event. */
+function listen<T extends unknown[]>(channel: string, listener: (...args: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, ...args: unknown[]) => listener(...(args as T));
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+const events: TesseraEvents = {
+  onUpdateStatus: (listener) => listen<[UpdateStatus]>(IpcChannel.eventUpdateStatus, listener),
+  onShowUpdates: (listener) => listen<[]>(IpcChannel.eventShowUpdates, listener),
+};
+
+contextBridge.exposeInMainWorld("tesseraEvents", events);
