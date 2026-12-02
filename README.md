@@ -53,9 +53,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and code rules, and
 
 ## Releases and updates
 
-Tagged releases build installers and attach them to GitHub Releases. Installed copies update
-themselves from the same releases (`electron-updater`). CI artifacts are kept for 1 day only;
-the release files are what users download.
+Versions come from commit messages: PRs are squash-merged with
+[Conventional Commit](https://www.conventionalcommits.org/) titles (`feat: …`, `fix: …`), and
+[release-please](https://github.com/googleapis/release-please) keeps a release PR open with the
+next version and the changelog. Merging that PR tags the release, and
+[`release.yml`](.github/workflows/release.yml) builds installers on macOS, Windows and Linux and
+attaches them to the GitHub Release, with the `latest*.yml` files installed copies use to update
+themselves (`electron-updater`). CI artifacts are kept for 1 day only; the release files are what
+users download.
 
 ## Licence
 
