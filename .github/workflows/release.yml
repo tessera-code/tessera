@@ -1,0 +1,115 @@
+name: Release
+
+# release-please reads the Conventional Commit messages on main (PR titles,
+# since PRs are squash-merged) and keeps a release PR open with the next
+# version and changelog. Merging that PR creates the GitHub Release and tag;
+# this workflow then builds the installers on each platform and attaches them,
+# with the latest*.yml files electron-updater reads.
+#
+# Pull requests that change the release setup build the installers without
+# releasing, so a broken build shows up before it reaches main.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/package.json
+      - release-please-config.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Never cancel a release half way through uploading.
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR and release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          # A token from a GitHub App or a fine-grained PAT (contents and pull
+          # requests: write) lets CI run on release PRs. Without it the built-in
+          # token is used, which needs "Allow GitHub Actions to create and
+          # approve pull requests" in the repository's Actions settings.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  installers:
+    name: Installers (${{ matrix.os }})
+    needs: release-please
+    # On main, only when a release was just created; on PRs and manual runs, as a test build.
+    if: ${{ !cancelled() && (needs.release-please.outputs.created == 'true' || github.event_name != 'push') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag || github.ref }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tessera/desktop build
+      - run: pnpm --filter @tessera/desktop check:sqlite-host
+      # Unsigned until signing is set up (#18, #19). --publish never: the
+      # installers are uploaded below, so every platform uses the same step.
+      - run: pnpm --filter @tessera/desktop exec electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: List the installers
+        id: files
+        shell: bash
+        run: |
+          cd apps/desktop/release/*/
+          files=$(ls -1 *.dmg *.zip *.exe *.AppImage *.deb *.blockmap latest*.yml 2>/dev/null || true)
+          if [ -z "$files" ]; then echo "::error::No installers were built"; exit 1; fi
+          echo "$files"
+          echo "dir=$PWD" >> "$GITHUB_OUTPUT"
+      - name: Attach to the release
+        if: needs.release-please.outputs.created == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          DIR: ${{ steps.files.outputs.dir }}
+        run: |
+          cd "$DIR"
+          gh release upload "$TAG" $(ls -1 *.dmg *.zip *.exe *.AppImage *.deb *.blockmap latest*.yml 2>/dev/null) --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Keep the test build
+        if: needs.release-please.outputs.created != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.os }}
+          # Relative paths: on Windows, bash's $PWD (/d/a/…) isn't a path this action can read.
+          path: |
+            apps/desktop/release/*/*.dmg
+            apps/desktop/release/*/*.exe
+            apps/desktop/release/*/*.AppImage
+            apps/desktop/release/*/*.deb
+            apps/desktop/release/*/latest*.yml
+          if-no-files-found: error
+          retention-days: 1

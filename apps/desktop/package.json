@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Tessera desktop app",
+  "homepage": "https://github.com/tessera-code/tessera",
   "license": "Apache-2.0",
   "author": "Kiran Kadam",
   "main": "./out/main/index.js",

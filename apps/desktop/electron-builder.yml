@@ -8,6 +8,9 @@ directories:
 files:
   - out/**
   - package.json
+# No spaces in file names: GitHub renames spaces in release assets, which
+# would break the links in latest*.yml that auto-update reads.
+artifactName: "${productName}-${version}-${arch}.${ext}"
 asarUnpack:
   - "**/*.node"
 mac:
@@ -25,11 +28,19 @@ win:
     - target: nsis
       arch: [x64, arm64]
 nsis:
+  # One installer for x64 and arm64.
+  artifactName: "${productName}-Setup-${version}.${ext}"
   oneClick: false
   allowToChangeInstallationDirectory: true
 linux:
   target: [AppImage, deb]
   category: Development
+  # The npm name (@tessera/desktop) isn't a valid file or package name.
+  executableName: tessera
+  # Debian packages need a maintainer address; replace once the project has a domain (#1).
+  maintainer: "Tessera <tessera-code@users.noreply.github.com>"
+deb:
+  packageName: tessera
 publish:
   provider: github
   owner: tessera-code
