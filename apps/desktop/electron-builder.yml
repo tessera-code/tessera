@@ -35,8 +35,12 @@ nsis:
 linux:
   target: [AppImage, deb]
   category: Development
+  # The npm name (@tessera/desktop) isn't a valid file or package name.
+  executableName: tessera
   # Debian packages need a maintainer address; replace once the project has a domain (#1).
   maintainer: "Tessera <tessera-code@users.noreply.github.com>"
+deb:
+  packageName: tessera
 publish:
   provider: github
   owner: tessera-code
