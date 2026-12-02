@@ -104,10 +104,12 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.os }}
+          # Relative paths: on Windows, bash's $PWD (/d/a/…) isn't a path this action can read.
           path: |
-            ${{ steps.files.outputs.dir }}/*.dmg
-            ${{ steps.files.outputs.dir }}/*.exe
-            ${{ steps.files.outputs.dir }}/*.AppImage
-            ${{ steps.files.outputs.dir }}/*.deb
-            ${{ steps.files.outputs.dir }}/latest*.yml
+            apps/desktop/release/*/*.dmg
+            apps/desktop/release/*/*.exe
+            apps/desktop/release/*/*.AppImage
+            apps/desktop/release/*/*.deb
+            apps/desktop/release/*/latest*.yml
+          if-no-files-found: error
           retention-days: 1
