@@ -29,6 +29,9 @@ interface Token {
 
 interface RawStatement {
   text: string;
+  /** Where `text` starts and ends in the input. */
+  start: number;
+  end: number;
   tokens: Token[];
 }
 
@@ -41,8 +44,10 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
   const n = sql.length;
 
   const finish = (end: number) => {
-    const text = sql.slice(start, end).trim();
-    if (tokens.length > 0) statements.push({ text, tokens });
+    const raw = sql.slice(start, end);
+    const from = start + (raw.length - raw.trimStart().length);
+    const to = end - (raw.length - raw.trimEnd().length);
+    if (tokens.length > 0) statements.push({ text: sql.slice(from, to), start: from, end: to, tokens });
     tokens = [];
     depth = 0;
   };
@@ -198,4 +203,16 @@ export function analyzeSql(sql: string, dialect: SqlDialect = {}): StatementAnal
     const destructive = destructiveReason(tokens, command);
     return destructive ? { text, command, kind, destructive } : { text, command, kind };
   });
+}
+
+/**
+ * The statement the cursor is in, for "run statement at cursor". A cursor
+ * between statements (e.g. just after a `;`) picks the one before it, else
+ * the next one.
+ */
+export function statementAt(sql: string, offset: number, dialect: SqlDialect = {}): { text: string; start: number; end: number } | undefined {
+  const statements = splitSql(sql, dialect);
+  const inside = statements.find((st) => offset >= st.start && offset <= st.end + 1);
+  const chosen = inside ?? [...statements].reverse().find((st) => st.end <= offset) ?? statements[0];
+  return chosen && { text: chosen.text, start: chosen.start, end: chosen.end };
 }

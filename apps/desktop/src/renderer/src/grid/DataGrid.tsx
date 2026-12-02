@@ -9,8 +9,8 @@ import {
   type ColumnDef,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { DataRecord, FieldInfo, Filter, ObjectInfo, ObjectRef } from "@tessera/core";
-import type { ApplyChangesResult } from "../../../shared/ipc";
+import type { DataRecord, FieldInfo, Filter, ObjectInfo, ObjectRef, StatementResult } from "@tessera/core";
+import type { ApplyChangesResult, IpcError } from "../../../shared/ipc";
 import { Alert } from "../connections/ConnectionForm";
 import { Button, Dialog, Menu, Spinner, type MenuItem } from "../components/ui";
 import {
@@ -32,7 +32,7 @@ import {
 } from "./edits";
 import { FilterBar } from "./FilterBar";
 import { clipboardText, displayCell, toTsv, type CellKind } from "./format";
-import { filterForValue, nextSort, type Sort } from "./query-model";
+import { filterForValue, nextSort, sortRows, type Sort } from "./query-model";
 import { ReviewDialog } from "./ReviewDialog";
 import { cellCount, contains, moveSelection, rangeOf, rowSelection, selectedValues, type Selection } from "./selection";
 import { useTableData } from "./useTableData";
@@ -104,13 +104,36 @@ interface CellEdit {
   typed?: boolean;
 }
 
+/** Rows for the grid, from a table (loaded page by page) or a query result. */
+export interface GridData {
+  rows: DataRecord[];
+  fields: FieldInfo[];
+  /** All rows are loaded. */
+  done: boolean;
+  /** Rows stopped at a limit; `cappedMessage` says which. */
+  capped: boolean;
+  loading: boolean;
+  error?: IpcError | undefined;
+  loadMore: () => void;
+  retry: () => void;
+  reload?: (() => void) | undefined;
+}
+
+/** What a table grid needs to stage and apply edits. */
+interface GridEditing {
+  connectionId: string;
+  target: ObjectRef;
+  /** From `describe`; editing is enabled once it is known. */
+  info?: ObjectInfo | undefined;
+  readOnly: boolean;
+  /** Whether the engine applies staged edits in one transaction. */
+  transactional: boolean;
+  onDirtyChange?: ((changes: number) => void) | undefined;
+}
+
 /**
- * A table's rows in a virtualised grid: only the rows on screen are drawn, so
- * it stays smooth with hundreds of thousands loaded. Rows load page by page as
- * you scroll; sorting and filtering run on the server.
- *
- * Edits are staged: changed cells, new rows and deleted rows are highlighted
- * until the user reviews and applies them (or discards them).
+ * A table's rows: loaded page by page as you scroll, with sorting and
+ * filtering on the server, and staged editing.
  */
 export function DataGrid({
   connectionId,
@@ -120,24 +143,83 @@ export function DataGrid({
   transactional,
   onNotice,
   onDirtyChange,
-}: {
-  connectionId: string;
-  target: ObjectRef;
-  /** From `describe`; editing is enabled once it is known. */
-  info?: ObjectInfo | undefined;
-  readOnly: boolean;
-  /** Whether the engine applies staged edits in one transaction. */
-  transactional: boolean;
-  onNotice: (text: string) => void;
-  onDirtyChange?: ((changes: number) => void) | undefined;
-}) {
+}: GridEditing & { onNotice: (text: string) => void }) {
   const [sort, setSort] = useState<Sort>([]);
   const [filters, setFilters] = useState<Filter[]>([]);
-  const [editingFilter, setEditingFilter] = useState<{ index: number | "new"; field?: string } | null>(null);
   const data = useTableData(connectionId, target, sort, filters);
+  return (
+    <GridView
+      data={data}
+      label={`Rows of ${target.path[target.path.length - 1]}`}
+      sort={sort}
+      onSortChange={setSort}
+      filters={filters}
+      onFiltersChange={setFilters}
+      edit={{ connectionId, target, info, readOnly, transactional, onDirtyChange }}
+      onNotice={onNotice}
+    />
+  );
+}
+
+/** A query's result: read-only, sorted in memory (results are capped, so that stays fast). */
+export function ResultGrid({ result, onNotice }: { result: StatementResult; onNotice: (text: string) => void }) {
+  const [sort, setSort] = useState<Sort>([]);
+  const rows = useMemo(() => sortRows(result.records, sort), [result.records, sort]);
+  const data = useMemo<GridData>(
+    () => ({ rows, fields: result.fields, done: true, capped: result.truncated === true, loading: false, loadMore: noop, retry: noop }),
+    [rows, result.fields, result.truncated],
+  );
+  return (
+    <GridView
+      data={data}
+      label="Query result"
+      sort={sort}
+      onSortChange={setSort}
+      cappedMessage={`Showing the first ${result.records.length.toLocaleString()} rows; the query returned more. Add a LIMIT or WHERE to see the rest.`}
+      onNotice={onNotice}
+    />
+  );
+}
+
+const noop = () => undefined;
+
+/**
+ * The grid itself, virtualised: only the rows on screen are drawn, so it
+ * stays smooth with hundreds of thousands of rows.
+ *
+ * With `edit`, edits are staged: changed cells, new rows and deleted rows are
+ * highlighted until the user reviews and applies them (or discards them).
+ */
+function GridView({
+  data,
+  label,
+  sort,
+  onSortChange,
+  filters,
+  onFiltersChange,
+  edit,
+  cappedMessage,
+  onNotice,
+}: {
+  data: GridData;
+  label: string;
+  sort: Sort;
+  onSortChange: (sort: Sort) => void;
+  /** Without these the grid has no filter bar. */
+  filters?: Filter[] | undefined;
+  onFiltersChange?: ((filters: Filter[]) => void) | undefined;
+  /** Without it the grid is read-only. */
+  edit?: GridEditing | undefined;
+  cappedMessage?: string | undefined;
+  onNotice: (text: string) => void;
+}) {
+  const setSort = (next: Sort | ((s: Sort) => Sort)) => onSortChange(typeof next === "function" ? next(sort) : next);
+  const setFilters = onFiltersChange && ((next: Filter[] | ((f: Filter[]) => Filter[])) => onFiltersChange(typeof next === "function" ? next(filters ?? []) : next));
+  const [editingFilter, setEditingFilter] = useState<{ index: number | "new"; field?: string } | null>(null);
   const { rows, fields } = data;
-  const policy = editPolicy(target, info, readOnly);
-  const keyFields = useMemo(() => info?.keyFields ?? [], [info]);
+  const policy: EditPolicy = edit ? editPolicy(edit.target, edit.info, edit.readOnly) : { update: false, insert: false };
+  const keyFields = useMemo(() => edit?.info?.keyFields ?? [], [edit?.info]);
+  const onDirtyChange = edit?.onDirtyChange;
 
   const fieldKey = fields.map((f) => `${f.name}:${f.type}`).join("\u0000");
   // Rebuilt only when the field list changes, so column sizes and order survive new pages.
@@ -334,7 +416,7 @@ export function DataGrid({
     const applied = result.deleted + result.updated + result.inserted;
     change((e) => (result.failures.length ? afterApply(e, result.failures) : noEdits));
     setSelection(null);
-    data.reload();
+    data.reload?.();
     onNotice(result.failures.length ? `${applied} applied, ${result.failures.length} failed` : `${applied} ${applied === 1 ? "change" : "changes"} applied`);
   };
 
@@ -365,7 +447,7 @@ export function DataGrid({
   const [viewing, setViewing] = useState<{ row: number; column: string } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
-  const addFilter = (f: Filter) => setFilters((fs) => [...fs, f]);
+  const addFilter = (f: Filter) => setFilters?.((fs) => [...fs, f]);
 
   const cellMenu = (row: number, col: number): MenuItem[] => {
     const column = visibleIds[col]!;
@@ -380,7 +462,7 @@ export function DataGrid({
       { label: "Copy rows as JSON", onSelect: copyJson },
       { label: editable ? "Edit value…" : "View value", onSelect: () => setViewing({ row, column }) },
     ];
-    if (r?.kind === "row") {
+    if (r?.kind === "row" && setFilters) {
       items.push(
         { label: "Filter by this value", onSelect: () => addFilter(filterForValue(column, value)) },
         {
@@ -412,7 +494,7 @@ export function DataGrid({
     ];
     if (sorted) items.push({ label: "Clear sort", onSelect: () => setSort((s) => s.filter((x) => x.field !== columnId)) });
     items.push(
-      { label: "Filter…", onSelect: () => setEditingFilter({ index: "new", field: columnId }) },
+      ...(setFilters ? [{ label: "Filter…", onSelect: () => setEditingFilter({ index: "new", field: columnId }) }] : []),
       { label: "Hide column", onSelect: () => table.getColumn(columnId)?.toggleVisibility(false), disabled: visible.length <= 1 },
       { label: "Copy column name", onSelect: () => copy(columnId, "Name copied") },
     );
@@ -523,7 +605,7 @@ export function DataGrid({
 
   const statusText = (() => {
     const n = rows.length;
-    if (data.capped) return `Showing the first ${n.toLocaleString()} rows. Add a filter to narrow them down.`;
+    if (data.capped) return cappedMessage ?? `Showing the first ${n.toLocaleString()} rows. Add a filter to narrow them down.`;
     if (data.done) return `${n.toLocaleString()} ${n === 1 ? "row" : "rows"}`;
     return `${n.toLocaleString()} rows loaded · scroll for more`;
   })();
@@ -532,7 +614,9 @@ export function DataGrid({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FilterBar fields={fields} filters={filters} onChange={setFilters} editing={editingFilter} onEditingChange={setEditingFilter} />
+      {filters && onFiltersChange && (
+        <FilterBar fields={fields} filters={filters} onChange={onFiltersChange} editing={editingFilter} onEditingChange={setEditingFilter} />
+      )}
       <EditBar
         policy={policy}
         pending={pending}
@@ -558,7 +642,7 @@ export function DataGrid({
         <div
           ref={scrollRef}
           role="grid"
-          aria-label={`Rows of ${target.path[target.path.length - 1]}`}
+          aria-label={label}
           aria-rowcount={data.done ? total + 1 : -1}
           aria-colcount={visible.length}
           aria-readonly={!policy.update && !policy.insert}
@@ -748,7 +832,7 @@ export function DataGrid({
             </div>
           </div>
           {data.done && total === 0 && (
-            <p className="sticky left-0 p-4 text-sm text-muted">{filters.length ? "No rows match the filters." : "This table is empty."}</p>
+            <p className="sticky left-0 p-4 text-sm text-muted">{filters?.length ? "No rows match the filters." : edit ? "This table is empty." : "No rows."}</p>
           )}
         </div>
       )}
@@ -775,9 +859,11 @@ export function DataGrid({
             {hiddenCount} hidden {hiddenCount === 1 ? "column" : "columns"} · show
           </button>
         )}
-        <button type="button" className="hover:text-text" onClick={data.reload} title="Reload rows (staged edits are kept)">
-          Reload
-        </button>
+        {data.reload && (
+          <button type="button" className="hover:text-text" onClick={data.reload} title="Reload rows (staged edits are kept)">
+            Reload
+          </button>
+        )}
       </footer>
 
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
@@ -796,12 +882,12 @@ export function DataGrid({
           }}
         />
       )}
-      {reviewing && (
+      {reviewing && edit && (
         <ReviewDialog
-          connectionId={connectionId}
-          target={target}
+          connectionId={edit.connectionId}
+          target={edit.target}
           edits={edits}
-          transactional={transactional}
+          transactional={edit.transactional}
           onApplied={onApplied}
           onClose={() => {
             setReviewing(false);

@@ -1,0 +1,108 @@
+import type { AdapterCapabilities, EngineId, ObjectRef, SqlDialect } from "@tessera/core";
+
+/** Query editor helpers that don't need React or Monaco, so they can be tested. */
+
+/** The Monaco language for an engine's query language. */
+export function editorLanguage(engine: EngineId | undefined, capabilities?: AdapterCapabilities): string {
+  if (engine === "postgres") return "pgsql";
+  if (engine === "mysql") return "mysql";
+  switch (capabilities?.queryLanguage) {
+    case "mongo":
+      return "javascript";
+    case "redis":
+      return "redis";
+    default:
+      return "sql";
+  }
+}
+
+/** How to split an engine's SQL into statements (see `analyzeSql`). */
+export function sqlDialect(engine: EngineId | undefined): SqlDialect {
+  if (engine === "postgres") return { dollarQuotes: true };
+  if (engine === "mysql") return { mysql: true, backticks: true };
+  return {};
+}
+
+const SIMPLE_NAME = /^[a-z_][a-z0-9_]*$/;
+
+/** A name as SQL needs it: bare when it's simple lower case, otherwise quoted. */
+export function sqlName(name: string, engine?: EngineId): string {
+  if (SIMPLE_NAME.test(name)) return name;
+  return engine === "mysql" ? `\`${name.replaceAll("`", "``")}\`` : `"${name.replaceAll('"', '""')}"`;
+}
+
+/**
+ * How a query refers to an object: without the database (queries run in the
+ * connection's database), and without the default schema `public`.
+ */
+export function qualifiedName(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
+  const parts = capabilities?.schemas ? ref.path.slice(1) : ref.path;
+  const shown = parts.length === 2 && parts[0] === "public" ? parts.slice(1) : parts;
+  return shown.map((p) => sqlName(p, engine)).join(".");
+}
+
+/** The starting query for "Open in query editor", or "" for engines without SQL. */
+export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
+  if (capabilities && capabilities.queryLanguage !== "sql") return "";
+  return `SELECT *\nFROM ${qualifiedName(ref, engine, capabilities)}\nLIMIT 100;\n`;
+}
+
+/**
+ * Tables a statement mentions after FROM, JOIN, UPDATE or INTO, by the name
+ * used for them in the query (the alias when there is one). Used to offer
+ * their columns in autocomplete.
+ */
+export function referencedTables(sql: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const pattern = /\b(?:from|join|update|into)\s+((?:"[^"]+"|[\w$]+)(?:\s*\.\s*(?:"[^"]+"|[\w$]+))*)(?:\s+(?:as\s+)?("?[\w$]+"?))?/gi;
+  const reserved = /^(where|on|set|values|join|left|right|inner|outer|full|cross|group|order|limit|using|natural|select|returning|default)$/i;
+  for (const match of sql.matchAll(pattern)) {
+    const table = match[1]!.replace(/\s*\.\s*/g, ".").replaceAll('"', "");
+    const alias = match[2]?.replaceAll('"', "");
+    const last = table.split(".").pop()!;
+    out.set(last, table);
+    if (alias && !reserved.test(alias)) out.set(alias, table);
+  }
+  return out;
+}
+
+// --- history ---
+
+export interface HistoryEntry {
+  text: string;
+  /** When it ran (ms since epoch). */
+  at: number;
+  ok: boolean;
+  durationMs?: number;
+  /** e.g. "120 rows", "3 rows affected", or the error message. */
+  summary: string;
+}
+
+export const HISTORY_LIMIT = 200;
+
+/** Adds a run to the history (newest first). Re-running the latest query replaces its entry. */
+export function addToHistory(history: HistoryEntry[], entry: HistoryEntry): HistoryEntry[] {
+  const rest = history[0]?.text === entry.text ? history.slice(1) : history;
+  return [entry, ...rest].slice(0, HISTORY_LIMIT);
+}
+
+const historyKey = (connectionId: string) => `tessera.queryHistory.${connectionId}`;
+
+/** History is kept per connection on this computer only (in the app's local storage). */
+export function loadHistory(connectionId: string): HistoryEntry[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(historyKey(connectionId)) ?? "[]") as unknown;
+    return Array.isArray(parsed) ? (parsed as HistoryEntry[]).filter((e) => typeof e?.text === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHistory(connectionId: string, history: HistoryEntry[]): void {
+  try {
+    if (history.length) localStorage.setItem(historyKey(connectionId), JSON.stringify(history));
+    else localStorage.removeItem(historyKey(connectionId));
+  } catch {
+    // Storage full or unavailable: history is a convenience, so carry on.
+  }
+}

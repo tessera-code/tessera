@@ -127,3 +127,19 @@ describe("page loading", () => {
     expect(s).toMatchObject({ capped: true, done: true, cursor: undefined });
   });
 });
+
+describe("sortRows (query results)", () => {
+  it("sorts numbers and numeric text by value, keeps NULLs last, and is stable", async () => {
+    const { sortRows } = await import("./query-model");
+    const rows = [
+      { id: 1, n: "10.50", s: "b" },
+      { id: 2, n: null, s: "a" },
+      { id: 3, n: "9", s: "b" },
+      { id: 4, n: 100, s: "a" },
+    ];
+    expect(sortRows(rows, [{ field: "n", direction: "asc" }]).map((r) => r.id)).toEqual([3, 1, 4, 2]);
+    expect(sortRows(rows, [{ field: "n", direction: "desc" }]).map((r) => r.id)).toEqual([4, 1, 3, 2]);
+    expect(sortRows(rows, [{ field: "s", direction: "asc" }, { field: "id", direction: "desc" }]).map((r) => r.id)).toEqual([4, 2, 3, 1]);
+    expect(sortRows(rows, [])).toBe(rows);
+  });
+});

@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
 import { Button, Dialog, Spinner } from "../components/ui";
 import { Alert } from "./ConnectionForm";
 import { EngineBadge } from "./EngineBadge";
-import { connectionSubtitle } from "./form-model";
+import { connectionSubtitle, defaultDatabase } from "./form-model";
 import { Navigator } from "../navigator/Navigator";
 import { ObjectPanel } from "../navigator/ObjectPanel";
-import { closeTab, cycle, noTabs, openTab, setView, type Tab, type Tabs } from "../navigator/tabs";
+import { closeTab, cycle, noTabs, openQueryTab, openTab, setView, type Tab, type Tabs } from "../navigator/tabs";
+import { SchemaCatalog } from "../query/catalog";
+import { selectStatement } from "../query/query-model";
 import { KindIcon } from "../components/icons";
 import type { ConnectionStatus } from "./useConnections";
 
@@ -74,6 +76,9 @@ export function ConnectionView({
   );
 }
 
+// The query editor (Monaco) is large, so it loads the first time a query tab opens.
+const QueryPanel = lazy(() => import("../query/QueryPanel").then((m) => ({ default: m.QueryPanel })));
+
 /** An open connection: the object tree beside tabs of opened objects. */
 function Workspace({
   connection,
@@ -101,8 +106,14 @@ function Workspace({
     setDirty(({ [id]: _, ...rest }) => rest);
   };
   const [notice, setNotice] = useState<string | null>(null);
-  const database = connection.options["database"];
+  const database = defaultDatabase(connection, engine);
   const active = state.tabs.find((t) => t.id === state.active);
+  // Table and column names for autocomplete, loaded once per connection when first needed.
+  const catalog = useMemo(
+    () => new SchemaCatalog(connection.id, engine?.engine, engine?.capabilities, database),
+    [connection.id, engine, database],
+  );
+  const newQuery = (text = "") => setState((s) => openQueryTab(s, text));
 
   useEffect(() => {
     if (!notice) return;
@@ -124,15 +135,19 @@ function Workspace({
         const ctrl = e.ctrlKey || e.metaKey;
         if (ctrl && e.key.toLowerCase() === "w" && state.active) requestClose(state.active);
         else if (ctrl && e.key === "Tab") setState((s) => cycle(s, e.shiftKey ? -1 : 1));
+        else if (ctrl && e.key.toLowerCase() === "t") newQuery();
         else return;
         e.preventDefault();
       }}
     >
       <Navigator
         connectionId={connection.id}
-        preferredDatabase={typeof database === "string" ? database : undefined}
-        selected={active?.target ?? null}
+        preferredDatabase={database}
+        selected={active?.kind === "object" ? active.target : null}
         onOpen={(target, view) => setState((s) => openTab(s, target, view))}
+        onOpenQuery={
+          (engine?.capabilities.queryLanguage ?? "sql") === "sql" ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
+        }
         onCopy={copy}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -142,26 +157,36 @@ function Workspace({
             active={state.active}
             onActivate={(id) => setState((s) => ({ ...s, active: id }))}
             onClose={requestClose}
+            onNewQuery={() => newQuery()}
             dirty={dirty}
           />
         )}
         {/* Every open tab stays mounted, so switching back keeps its rows, sort and scroll position. */}
         {state.tabs.map((tab) => (
           <div key={tab.id} hidden={tab.id !== state.active} className="flex min-h-0 flex-1 flex-col">
-            <ObjectPanel
-              connectionId={connection.id}
-              target={tab.target}
-              tab={tab.view}
-              onTab={(view) => setState((s) => setView(s, tab.id, view))}
-              onNotice={setNotice}
-              readOnly={connection.readOnly}
-              transactional={engine?.capabilities.transactions ?? false}
-              onDirtyChange={(n) => setDirty((d) => (d[tab.id] === n ? d : { ...d, [tab.id]: n }))}
-            />
+            {tab.kind === "object" ? (
+              <ObjectPanel
+                connectionId={connection.id}
+                target={tab.target}
+                tab={tab.view}
+                onTab={(view) => setState((s) => setView(s, tab.id, view))}
+                onNotice={setNotice}
+                readOnly={connection.readOnly}
+                transactional={engine?.capabilities.transactions ?? false}
+                onDirtyChange={(n) => setDirty((d) => (d[tab.id] === n ? d : { ...d, [tab.id]: n }))}
+              />
+            ) : (
+              <Suspense fallback={<Spinner className="m-4 text-muted" />}>
+                <QueryPanel tabId={tab.id} connection={connection} engine={engine} initialText={tab.initialText} catalog={catalog} onNotice={setNotice} />
+              </Suspense>
+            )}
           </div>
         ))}
         {state.tabs.length === 0 && (
-          <p className="m-auto p-8 text-center text-sm text-muted">Pick a table on the left to see its data and structure.</p>
+          <div className="m-auto flex flex-col items-center gap-3 p-8 text-center text-sm text-muted">
+            <p>Pick a table on the left to see its data and structure, or write a query.</p>
+            <Button onClick={() => newQuery()}>New query (Ctrl+T)</Button>
+          </div>
         )}
       </div>
       {confirmClose && (
@@ -198,18 +223,20 @@ function TabBar({
   dirty,
   onActivate,
   onClose,
+  onNewQuery,
 }: {
   tabs: Tab[];
   active: string | null;
   dirty: Record<string, number>;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
+  onNewQuery: () => void;
 }) {
   return (
-    <div role="tablist" aria-label="Open tables" className="flex shrink-0 overflow-x-auto border-b border-border bg-panel">
+    <div role="tablist" aria-label="Open tabs" className="flex shrink-0 overflow-x-auto border-b border-border bg-panel">
       {tabs.map((tab) => {
         const selected = tab.id === active;
-        const name = tab.target.path[tab.target.path.length - 1];
+        const name = tab.kind === "object" ? tab.target.path[tab.target.path.length - 1] : tab.title;
         return (
           <div
             key={tab.id}
@@ -222,11 +249,17 @@ function TabBar({
               type="button"
               role="tab"
               aria-selected={selected}
-              title={tab.target.path.join(".")}
+              title={tab.kind === "object" ? tab.target.path.join(".") : tab.title}
               onClick={() => onActivate(tab.id)}
               className={`flex items-center gap-1.5 py-1.5 pl-3 pr-1 text-xs ${selected ? "text-text" : "text-muted"}`}
             >
-              <KindIcon kind={tab.target.kind} />
+              {tab.kind === "object" ? (
+                <KindIcon kind={tab.target.kind} />
+              ) : (
+                <span aria-hidden className="font-mono text-[10px] text-accent">
+                  SQL
+                </span>
+              )}
               <span className="max-w-48 truncate">{name}</span>
               {(dirty[tab.id] ?? 0) > 0 && (
                 <span className="size-1.5 rounded-full bg-warning" role="img" aria-label="Has staged changes" title="Staged changes not applied yet" />
@@ -244,6 +277,15 @@ function TabBar({
           </div>
         );
       })}
+      <button
+        type="button"
+        aria-label="New query"
+        title="New query (Ctrl+T)"
+        onClick={onNewQuery}
+        className="shrink-0 px-3 text-muted hover:bg-white/5 hover:text-text"
+      >
+        +
+      </button>
     </div>
   );
 }

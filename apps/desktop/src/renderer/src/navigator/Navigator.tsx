@@ -16,12 +16,15 @@ export function Navigator({
   preferredDatabase,
   selected,
   onOpen,
+  onOpenQuery,
   onCopy,
 }: {
   connectionId: string;
   preferredDatabase?: string | undefined;
   selected: ObjectRef | null;
   onOpen: (ref: ObjectRef, tab: ObjectTab) => void;
+  /** Opens a query tab that selects from the object; absent for engines without SQL. */
+  onOpenQuery?: ((ref: ObjectRef) => void) | undefined;
   onCopy: (text: string, what: string) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -101,6 +104,7 @@ export function Navigator({
     if (OPENABLE_KINDS.has(ref.kind)) {
       items.push({ label: "Open data", onSelect: () => onOpen(ref, "data"), shortcut: "Enter" });
       items.push({ label: "View structure", onSelect: () => onOpen(ref, "structure") });
+      if (onOpenQuery) items.push({ label: "Open in query editor", onSelect: () => onOpenQuery(ref) });
     }
     if (ref.hasChildren) {
       items.push(open ? { label: "Collapse", onSelect: () => collapse(key) } : { label: "Expand", onSelect: () => expand(key) });

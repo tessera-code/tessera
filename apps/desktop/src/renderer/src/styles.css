@@ -30,3 +30,8 @@ input,
 select {
   color-scheme: dark;
 }
+
+/* The statement that's running, in the query editor. */
+.tessera-running {
+  background: rgb(91 140 255 / 0.14);
+}
