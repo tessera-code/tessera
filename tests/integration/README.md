@@ -53,6 +53,11 @@ defineAdapterContract("postgres", async () => {
 
 The contract table's shape and rows are defined in [`src/dataset.ts`](src/dataset.ts); create
 it with the engine's natural types. [`adapters/memory.test.ts`](adapters/memory.test.ts) is a
-complete example that needs no container.
+complete example that needs no container. If the engine's key field has its own name, set
+`key` in the fixture (MongoDB stores each row's id in `_id`).
+
+To run against a server you already have instead of a container, set
+`TESSERA_TEST_POSTGRES_URL`, `TESSERA_TEST_MYSQL_URL`, `TESSERA_TEST_MARIADB_URL` or
+`TESSERA_TEST_MONGODB_URL` (see `src/servers/`). The tests create and drop their own tables.
 
 Add the adapter package to this package's `dependencies`.

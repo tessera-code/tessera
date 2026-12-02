@@ -80,6 +80,10 @@ export function validate(form: FormState, engine: EngineInfo): FormErrors {
       if (field.required) errors[field.key] = `${field.label} is required.`;
       continue;
     }
+    // A password typed into a connection string would be saved in plain text; it belongs in the keychain.
+    if (field.kind === "text" && field.rejectsPassword && /^[a-z][\w+.-]*:\/\/[^@/]*:[^@/]*@/i.test(text)) {
+      errors[field.key] = "Remove the password from here and type it in the Password field, so it's kept in the system keychain.";
+    }
     if (field.kind === "number") {
       const n = Number(text);
       const inRange = (field.min === undefined || n >= field.min) && (field.max === undefined || n <= field.max);
@@ -162,6 +166,9 @@ export function connectionSubtitle(connection: Pick<ConnectionSummary, "options"
   const o = connection.options;
   const text = (key: string) => (typeof o[key] === "string" || typeof o[key] === "number" ? String(o[key]) : "");
   const host = text("host");
+  // A connection string is used instead of the host fields.
+  const url = text("url");
+  if (url) return url;
   if (!host) {
     // File databases (SQLite): the file's name first, so a long folder is what gets cut off.
     const field = engine?.connectionFields.find((f) => f.kind === "file");

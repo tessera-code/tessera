@@ -42,8 +42,13 @@ export function qualifiedName(ref: ObjectRef, engine?: EngineId, capabilities?: 
   return shown.map((p) => sqlName(p, engine)).join(".");
 }
 
-/** The starting query for "Open in query editor", or "" for engines without SQL. */
+/** The starting query for "Open in query editor" (SQL or a Mongo shell find), or "" for other engines. */
 export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
+  if (capabilities?.queryLanguage === "mongo") {
+    const [database = "", collection = ""] = ref.path;
+    const target = /^[A-Za-z_]\w*$/.test(collection) && !collection.startsWith("get") ? `.${collection}` : `.getCollection(${JSON.stringify(collection)})`;
+    return `db.getSiblingDB(${JSON.stringify(database)})${target}.find({}).limit(100)\n`;
+  }
   if (capabilities && capabilities.queryLanguage !== "sql") return "";
   return `SELECT *\nFROM ${qualifiedName(ref, engine, capabilities)}\nLIMIT 100;\n`;
 }

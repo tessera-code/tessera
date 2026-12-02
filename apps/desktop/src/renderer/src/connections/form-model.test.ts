@@ -144,3 +144,27 @@ describe("file connections", () => {
     expect(fileTitle("/data/archive.2025.db")).toBe("archive.2025");
   });
 });
+
+describe("connection strings", () => {
+  const mongo: EngineInfo = {
+    engine: "mongodb",
+    displayName: "MongoDB",
+    capabilities: { model: "document", queryLanguage: "mongo", transactions: false, schemas: false },
+    usesPassword: true,
+    connectionFields: [
+      { key: "url", kind: "text", label: "Connection string", rejectsPassword: true },
+      { key: "host", kind: "text", label: "Host" },
+    ],
+  };
+
+  it("refuses a password in the connection string, and shows the string as the subtitle", () => {
+    const form: FormState = { ...initialForm({ engine: mongo, canSavePasswords: true }), name: "Atlas" };
+    expect(validate({ ...form, values: { url: "mongodb+srv://app:secret@cluster.example.net/shop", host: "" } }, mongo)).toEqual({
+      url: expect.stringMatching(/Password field/),
+    });
+    expect(validate({ ...form, values: { url: "mongodb+srv://app@cluster.example.net/shop", host: "" } }, mongo)).toEqual({});
+    expect(connectionSubtitle({ options: { url: "mongodb+srv://app@cluster.example.net/shop", host: "ignored" } }, mongo)).toBe(
+      "mongodb+srv://app@cluster.example.net/shop",
+    );
+  });
+});

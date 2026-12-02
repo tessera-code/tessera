@@ -23,7 +23,7 @@ describe("query helpers", () => {
     expect(selectStatement({ path: ["shop", "public", "orders"], kind: "table" }, "postgres", pgCaps)).toBe("SELECT *\nFROM orders\nLIMIT 100;\n");
     expect(qualifiedName({ path: ["shop", "Sales", "Orders"], kind: "table" }, "postgres", pgCaps)).toBe('"Sales"."Orders"');
     expect(qualifiedName({ path: ["demo", "customers"], kind: "table" }, "memory", memCaps)).toBe("demo.customers");
-    expect(selectStatement({ path: ["db", "c"], kind: "collection" }, "mongodb", { ...pgCaps, queryLanguage: "mongo" })).toBe("");
+    expect(selectStatement({ path: ["0", "user:*"], kind: "keyPattern" }, "redis", { ...pgCaps, queryLanguage: "redis" })).toBe("");
   });
 
   it("finds the tables a statement uses, by name and alias", () => {
@@ -51,5 +51,15 @@ describe("SQLite", () => {
     expect(sqlDialect("sqlite")).toEqual({ sqlite: true });
     expect(editorLanguage("sqlite", caps)).toBe("sql");
     expect(selectStatement({ path: ["Order Items"], kind: "table" }, "sqlite", caps)).toBe('SELECT *\nFROM "Order Items"\nLIMIT 100;\n');
+  });
+});
+
+describe("MongoDB", () => {
+  const caps: AdapterCapabilities = { model: "document", queryLanguage: "mongo", transactions: false, schemas: false };
+  it("opens a collection with a shell find", () => {
+    expect(selectStatement({ path: ["shop", "orders"], kind: "collection" }, "mongodb", caps)).toBe('db.getSiblingDB("shop").orders.find({}).limit(100)\n');
+    expect(selectStatement({ path: ["shop", "my orders"], kind: "collection" }, "mongodb", caps)).toBe(
+      'db.getSiblingDB("shop").getCollection("my orders").find({}).limit(100)\n',
+    );
   });
 });

@@ -283,7 +283,7 @@ function Welcome({ hasConnections, onNew }: { hasConnections: boolean; onNew: ()
   return (
     <div className="m-auto flex flex-col items-center gap-2 p-8 text-center">
       <p className="text-xl">{hasConnections ? "Pick a connection on the left." : "Connect to a database to get started."}</p>
-      <p className="text-sm text-muted">PostgreSQL, MySQL, MariaDB and SQLite are supported today; MongoDB is next.</p>
+      <p className="text-sm text-muted">PostgreSQL, MySQL, MariaDB, SQLite and MongoDB are supported today.</p>
       <Button variant="primary" className="mt-4" onClick={onNew}>
         New connection
       </Button>
