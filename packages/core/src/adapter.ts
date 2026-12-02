@@ -112,6 +112,15 @@ export type ConnectionField =
   | (FieldBase & { kind: "number"; placeholder?: string; min?: number; max?: number })
   | (FieldBase & { kind: "boolean" })
   | (FieldBase & {
+      /** A local file path, chosen with the system's file picker (or typed). */
+      kind: "file";
+      placeholder?: string;
+      /** File types the picker offers, e.g. `{ name: "SQLite databases", extensions: ["db"] }`; `*` matches any. */
+      filters?: { name: string; extensions: string[] }[];
+      /** Also offer creating a new, empty file. */
+      allowCreate?: boolean;
+    })
+  | (FieldBase & {
       kind: "select";
       /** A choice with value "" means "not set"; put the adapter's default first. */
       choices: { value: string; label: string }[];

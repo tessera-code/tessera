@@ -11,7 +11,16 @@ const bundleWorkspace = { externalizeDeps: { exclude: workspacePackages } };
 
 export default defineConfig({
   main: {
-    build: bundleWorkspace,
+    build: {
+      ...bundleWorkspace,
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, "src/main/index.ts"),
+          // The SQLite adapter runs this in a child process (see packages/adapters/sqlite/src/client.ts).
+          "sqlite-host": resolve(__dirname, "../../packages/adapters/sqlite/src/host.ts"),
+        },
+      },
+    },
   },
   preload: {
     build: bundleWorkspace,

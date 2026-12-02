@@ -116,3 +116,23 @@ describe("statementAt", () => {
     expect(statementAt("", 0, pg)).toBeUndefined();
   });
 });
+
+describe("SQLite dialect", () => {
+  const lite = { sqlite: true };
+  it("keeps trigger bodies whole and reads [bracket] and `backtick` names", () => {
+    const sql = `CREATE TRIGGER audit AFTER UPDATE ON [order items] BEGIN
+        INSERT INTO log VALUES (CASE WHEN new.x > 0 THEN 'up' ELSE 'down' END);
+        UPDATE \`totals\` SET n = n + 1;
+      END;
+      SELECT * FROM [a;b]; DELETE FROM t`;
+    const statements = analyzeSql(sql, lite);
+    expect(statements.map((s) => s.command)).toEqual(["CREATE", "SELECT", "DELETE"]);
+    expect(statements[0]?.text).toMatch(/^CREATE TRIGGER[\s\S]*END$/);
+    expect(statements[2]?.destructive).toEqual(expect.any(String));
+  });
+
+  it("treats reading pragmas as reads and setting them as writes", () => {
+    const kinds = analyzeSql("PRAGMA table_info(t); PRAGMA main.foreign_keys; PRAGMA foreign_keys = OFF; PRAGMA main.optimize; VACUUM", lite).map((s) => s.kind);
+    expect(kinds).toEqual(["read", "read", "write", "write", "write"]);
+  });
+});

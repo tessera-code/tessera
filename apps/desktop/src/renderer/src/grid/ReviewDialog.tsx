@@ -105,7 +105,7 @@ export function ReviewDialog({
           <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed">{(statements ?? lines).join("\n")}</pre>
         )}
       </div>
-      {statements && <p className="mt-2 text-xs text-muted">Values are shown inline for reading; they are sent to the server as parameters.</p>}
+      {statements && <p className="mt-2 text-xs text-muted">Values are shown inline for reading; they are sent to the database as parameters.</p>}
       {previewError && <p className="mt-2 text-xs text-warning">Couldn't build the statements ({previewError.message}), so the changes are listed instead.</p>}
       {error && (
         <Alert tone="danger" title={error.message}>

@@ -205,6 +205,9 @@ importers:
       '@tessera/adapter-postgres':
         specifier: workspace:*
         version: link:../../packages/adapters/postgres
+      '@tessera/adapter-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/adapters/sqlite
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -286,6 +289,12 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/adapters/sqlite:
+    dependencies:
+      '@tessera/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/core: {}
 
   tests/integration:
@@ -299,6 +308,9 @@ importers:
       '@tessera/adapter-postgres':
         specifier: workspace:*
         version: link:../../packages/adapters/postgres
+      '@tessera/adapter-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/adapters/sqlite
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core

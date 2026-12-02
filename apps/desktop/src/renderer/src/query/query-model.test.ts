@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdapterCapabilities } from "@tessera/core";
-import { addToHistory, editorLanguage, qualifiedName, referencedTables, selectStatement, sqlName } from "./query-model";
+import { addToHistory, editorLanguage, qualifiedName, referencedTables, selectStatement, sqlDialect, sqlName } from "./query-model";
 
 const pgCaps: AdapterCapabilities = { model: "relational", queryLanguage: "sql", transactions: true, schemas: true };
 const memCaps: AdapterCapabilities = { ...pgCaps, transactions: false, schemas: false };
@@ -42,5 +42,14 @@ describe("query helpers", () => {
       ["SELECT 2", 3],
       ["SELECT 1", 1],
     ]);
+  });
+});
+
+describe("SQLite", () => {
+  const caps: AdapterCapabilities = { model: "relational", queryLanguage: "sql", transactions: true, schemas: false };
+  it("splits with the SQLite dialect and names top-level tables plainly", () => {
+    expect(sqlDialect("sqlite")).toEqual({ sqlite: true });
+    expect(editorLanguage("sqlite", caps)).toBe("sql");
+    expect(selectStatement({ path: ["Order Items"], kind: "table" }, "sqlite", caps)).toBe('SELECT *\nFROM "Order Items"\nLIMIT 100;\n');
   });
 });

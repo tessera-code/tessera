@@ -4,7 +4,7 @@ import type { ConnectionSummary, EngineInfo, IpcError } from "../../../shared/ip
 import { api } from "../api";
 import { Button, Spinner } from "../components/ui";
 import { EngineBadge } from "./EngineBadge";
-import { COLOR_TAGS, initialForm, initialValues, toTestInput, validate, type FormErrors, type FormState } from "./form-model";
+import { COLOR_TAGS, fileTitle, initialForm, initialValues, toTestInput, validate, type FormErrors, type FormState } from "./form-model";
 import { toIpcError } from "./useConnections";
 
 export interface ConnectionFormProps {
@@ -139,6 +139,8 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
                 value={form.values[field.key] ?? ""}
                 error={errors[field.key]}
                 onChange={(v) => setValue(field.key, v)}
+                // Choosing a file names an unnamed connection after it.
+                onFileChosen={(path) => change((f) => (f.name.trim() ? {} : { name: fileTitle(path) }))}
               />
             </div>
           ))}
@@ -288,13 +290,27 @@ function EngineField({
   value,
   error,
   onChange,
+  onFileChosen,
 }: {
   id: string;
   field: ConnectionField;
   value: string | boolean;
   error?: string | undefined;
   onChange: (value: string | boolean) => void;
+  onFileChosen?: (path: string) => void;
 }) {
+  if (field.kind === "file") {
+    return (
+      <FileField
+        id={id}
+        field={field}
+        value={String(value)}
+        error={error}
+        onChange={(path) => onChange(path)}
+        onChosen={(path) => onFileChosen?.(path)}
+      />
+    );
+  }
   if (field.kind === "boolean") {
     return (
       <label className="flex items-start gap-2 text-sm">
@@ -330,6 +346,70 @@ function EngineField({
           className={inputClass(error)}
         />
       )}
+    </Field>
+  );
+}
+
+/** A file path: typed, or chosen (or created) with the system file picker. */
+function FileField({
+  id,
+  field,
+  value,
+  error,
+  onChange,
+  onChosen,
+}: {
+  id: string;
+  field: Extract<ConnectionField, { kind: "file" }>;
+  value: string;
+  error?: string | undefined;
+  onChange: (path: string) => void;
+  onChosen: (path: string) => void;
+}) {
+  const [note, setNote] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const pick = async (create: boolean) => {
+    setNote(null);
+    setFailure(null);
+    const options = { title: create ? `Create a new ${field.label.toLowerCase()}` : `Choose a ${field.label.toLowerCase()}`, ...(field.filters ? { filters: field.filters } : {}) };
+    try {
+      let path: string | null;
+      if (create) {
+        const created = await api.files.create({ ...options, defaultName: "database.sqlite" });
+        path = created?.path ?? null;
+        if (created?.existed) setNote("That file already exists, so it will be opened as it is. Nothing was replaced.");
+        else if (created) setNote("Created a new, empty database.");
+      } else {
+        path = await api.files.choose(options);
+      }
+      if (path) {
+        onChange(path);
+        onChosen(path);
+      }
+    } catch (err) {
+      setFailure(toIpcError(err).message);
+    }
+  };
+  return (
+    <Field id={id} label={field.label} required={field.required} error={error ?? failure ?? undefined} help={note ?? field.help}>
+      <div className="flex gap-2">
+        <input
+          id={id}
+          value={value}
+          placeholder={field.placeholder}
+          spellCheck={false}
+          autoCapitalize="off"
+          onChange={(e) => {
+            setNote(null);
+            onChange(e.target.value);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          className={`${inputClass(error)} min-w-0 flex-1`}
+        />
+        <Button onClick={() => void pick(false)}>Browse…</Button>
+        {field.allowCreate && <Button onClick={() => void pick(true)}>New…</Button>}
+      </div>
     </Field>
   );
 }

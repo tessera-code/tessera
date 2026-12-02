@@ -4,12 +4,14 @@ import { z } from "zod";
 import { IpcChannel, type AppInfo } from "../shared/ipc";
 import type { AdapterRegistry } from "./adapters/registry";
 import { changesConnection, passwordSchema, type ConnectionService } from "./connections/connection-service";
+import { chooseFile, createFile } from "./files";
 import { isTrustedUrl, wrapHandler, type ArgsOf } from "./ipc-handler";
 import {
   changeSetSchema,
   connectionIdSchema,
   connectionTestInputSchema,
   dataRecordSchema,
+  filePickerOptionsSchema,
   objectRefSchema,
   optionalRequestIdSchema,
   queryTextSchema,
@@ -71,6 +73,10 @@ export function registerIpc({ connections, sessions, registry }: IpcDependencies
   });
 
   // Databases
+  // File pickers for file connection fields (e.g. a SQLite database).
+  handle(IpcChannel.filesChoose, [filePickerOptionsSchema], (options) => chooseFile(options));
+  handle(IpcChannel.filesCreate, [filePickerOptionsSchema], (options) => createFile(options));
+
   handle(IpcChannel.dbEngines, [], () => registry.list());
   handle(IpcChannel.dbTestConnection, [connectionTestInputSchema], async (input) => {
     const saved = input.connectionId ? await connections.getConnectionWithSecret(input.connectionId) : undefined;

@@ -41,19 +41,16 @@ export class SchemaCatalog {
 
   private async load(): Promise<CatalogTable[]> {
     const roots = await api.db.listNamespaces(this.connectionId);
-    const db = roots.find((r) => r.path[0] === this.database) ?? roots[0];
-    if (!db) return [];
-    const found: Namespace[] = [];
+    // Engines without databases (SQLite) list their tables at the top level.
+    const found: Namespace[] = roots.filter((r) => TABLE_KINDS.has(r.kind));
+    const db = roots.find((r) => r.path[0] === this.database) ?? roots.find((r) => !TABLE_KINDS.has(r.kind));
+    if (!db) return toTables(found, this.engine, this.capabilities);
     const children = await api.db.listNamespaces(this.connectionId, plainRef(db));
     const containers = children.filter((c) => c.hasChildren && !TABLE_KINDS.has(c.kind)).slice(0, MAX_CONTAINERS);
     found.push(...children.filter((c) => TABLE_KINDS.has(c.kind)));
     const nested = await Promise.all(containers.map((c) => api.db.listNamespaces(this.connectionId, plainRef(c)).catch(() => [])));
     found.push(...nested.flat().filter((c) => TABLE_KINDS.has(c.kind)));
-    return found.map((ref) => ({
-      ref: plainRef(ref),
-      name: ref.path[ref.path.length - 1]!,
-      insert: qualifiedName(ref, this.engine, this.capabilities),
-    }));
+    return toTables(found, this.engine, this.capabilities);
   }
 
   /** Columns of the table a query calls `name` (e.g. `orders` or `shop.orders`). */
@@ -81,3 +78,10 @@ export class SchemaCatalog {
   }
 }
 
+function toTables(found: Namespace[], engine: EngineId | undefined, capabilities: AdapterCapabilities | undefined): CatalogTable[] {
+  return found.map((ref) => ({
+    ref: plainRef(ref),
+    name: ref.path[ref.path.length - 1]!,
+    insert: qualifiedName(ref, engine, capabilities),
+  }));
+}

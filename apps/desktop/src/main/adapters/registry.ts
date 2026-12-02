@@ -1,7 +1,9 @@
+import { join } from "node:path";
 import { TesseraError, type AdapterFactory, type EngineId } from "@tessera/core";
 import memoryAdapter from "@tessera/adapter-memory";
 import mysqlAdapter from "@tessera/adapter-mysql";
 import postgresAdapter from "@tessera/adapter-postgres";
+import { sqliteAdapterFactory } from "@tessera/adapter-sqlite";
 import type { EngineInfo } from "../../shared/ipc";
 
 /** The engines this build can connect to. */
@@ -36,7 +38,11 @@ export class AdapterRegistry {
  * `dev` adds the in-memory fake, which never ships in release builds.
  */
 export function createRegistry({ dev }: { dev: boolean }): AdapterRegistry {
-  const registry = new AdapterRegistry().register(postgresAdapter).register(mysqlAdapter);
+  const registry = new AdapterRegistry()
+    .register(postgresAdapter)
+    .register(mysqlAdapter)
+    // The SQLite host is built next to the main process code (see electron.vite.config.ts).
+    .register(sqliteAdapterFactory(join(__dirname, "sqlite-host.js")));
   if (dev) registry.register(memoryAdapter);
   return registry;
 }

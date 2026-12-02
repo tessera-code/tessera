@@ -162,11 +162,24 @@ export function connectionSubtitle(connection: Pick<ConnectionSummary, "options"
   const o = connection.options;
   const text = (key: string) => (typeof o[key] === "string" || typeof o[key] === "number" ? String(o[key]) : "");
   const host = text("host");
-  if (!host) return engine?.displayName ?? "";
+  if (!host) {
+    // File databases (SQLite): the file's name first, so a long folder is what gets cut off.
+    const field = engine?.connectionFields.find((f) => f.kind === "file");
+    const path = field ? text(field.key) : "";
+    if (!path) return engine?.displayName ?? "";
+    const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    return cut < 0 ? path : `${path.slice(cut + 1)} · ${path.slice(0, cut) || path.slice(0, 1)}`;
+  }
   const user = text("user");
   const port = text("port");
   const database = text("database");
   return `${user ? `${user}@` : ""}${host}${port ? `:${port}` : ""}${database ? `/${database}` : ""}`;
+}
+
+/** "orders" for /data/orders.sqlite: a file's name without its folder or extension. */
+export function fileTitle(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? path;
+  return name.replace(/\.[^.]+$/, "") || name;
 }
 
 /**

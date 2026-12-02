@@ -21,7 +21,7 @@ apps/
     src/shared/       IPC channel names and payload types shared by main, preload and UI
 packages/
   core/               Shared types and the DatabaseAdapter contract
-  adapters/<engine>/  One package per database (planned), depending only on core
+  adapters/<engine>/  One package per database, depending only on core
 ```
 
 **Rules**

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
 import {
   connectionSubtitle,
+  fileTitle,
   initialForm,
   toInput,
   toPatch,
@@ -113,5 +114,33 @@ describe("connection form", () => {
     expect(connectionSubtitle({ options: { host: "db", port: 5432, user: "app", database: "shop" } })).toBe("app@db:5432/shop");
     expect(connectionSubtitle({ options: { host: "db" } })).toBe("db");
     expect(connectionSubtitle({ options: {} }, engine)).toBe("PostgreSQL");
+  });
+});
+
+describe("file connections", () => {
+  const sqlite: EngineInfo = {
+    engine: "sqlite",
+    displayName: "SQLite",
+    capabilities: { model: "relational", queryLanguage: "sql", transactions: true, schemas: false },
+    usesPassword: false,
+    connectionFields: [{ key: "path", kind: "file", label: "Database file", required: true, allowCreate: true }],
+  };
+
+  it("requires the file, sends its path and no password, and shows the path as the subtitle", () => {
+    const form: FormState = { ...initialForm({ engine: sqlite, canSavePasswords: true }), name: "Orders" };
+    expect(validate(form, sqlite)).toEqual({ path: "Database file is required." });
+    const chosen = { ...form, values: { path: " /data/orders.sqlite " }, password: "ignored" };
+    expect(validate(chosen, sqlite)).toEqual({});
+    expect(toInput(chosen, sqlite)).toEqual({ name: "Orders", engine: "sqlite", options: { path: "/data/orders.sqlite" }, readOnly: false });
+    expect(connectionSubtitle({ options: { path: "/data/orders.sqlite" } }, sqlite)).toBe("orders.sqlite · /data");
+    expect(connectionSubtitle({ options: { path: "C:\\db\\shop.db" } }, sqlite)).toBe("shop.db · C:\\db");
+    expect(connectionSubtitle({ options: { path: "/top.db" } }, sqlite)).toBe("top.db · /");
+  });
+
+  it("names a connection after its file", () => {
+    expect(fileTitle("/data/orders.sqlite")).toBe("orders");
+    expect(fileTitle("C:\\Users\\me\\My Data.db")).toBe("My Data");
+    expect(fileTitle("/data/.hidden")).toBe(".hidden");
+    expect(fileTitle("/data/archive.2025.db")).toBe("archive.2025");
   });
 });
