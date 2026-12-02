@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { TesseraError, type AdapterFactory, type EngineId } from "@tessera/core";
 import memoryAdapter from "@tessera/adapter-memory";
 import mongoAdapter from "@tessera/adapter-mongodb";
+import mssqlAdapter from "@tessera/adapter-mssql";
 import mysqlAdapter from "@tessera/adapter-mysql";
 import postgresAdapter from "@tessera/adapter-postgres";
 import { sqliteAdapterFactory } from "@tessera/adapter-sqlite";
@@ -44,7 +45,8 @@ export function createRegistry({ dev }: { dev: boolean }): AdapterRegistry {
     .register(mysqlAdapter)
     // The SQLite host is built next to the main process code (see electron.vite.config.ts).
     .register(sqliteAdapterFactory(join(__dirname, "sqlite-host.js")))
-    .register(mongoAdapter);
+    .register(mongoAdapter)
+    .register(mssqlAdapter);
   if (dev) registry.register(memoryAdapter);
   return registry;
 }

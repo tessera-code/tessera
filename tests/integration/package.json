@@ -12,6 +12,7 @@
   "dependencies": {
     "@tessera/adapter-memory": "workspace:*",
     "@tessera/adapter-mongodb": "workspace:*",
+    "@tessera/adapter-mssql": "workspace:*",
     "@tessera/adapter-mysql": "workspace:*",
     "@tessera/adapter-postgres": "workspace:*",
     "@tessera/adapter-sqlite": "workspace:*",
