@@ -29,6 +29,12 @@ describe("settings", () => {
     expect(c.dateStrings).toBe(true);
     expect(connectionConfig(parseSettings(config({ host: "localhost" })), undefined).ssl).toBeUndefined();
   });
+
+  it("fetches MySQL 8's sign-in key without TLS only for this computer", () => {
+    expect(connectionConfig(parseSettings(config({ host: "localhost" })), "pw").allowPublicKeyRetrieval).toBe(true);
+    expect(connectionConfig(parseSettings(config({ host: "db.example.com", sslMode: "disable" })), "pw").allowPublicKeyRetrieval).toBeUndefined();
+    expect(connectionConfig(parseSettings(config({ host: "localhost", sslMode: "require" })), "pw").allowPublicKeyRetrieval).toBeUndefined();
+  });
 });
 
 describe("mapMysqlError", () => {
@@ -61,6 +67,7 @@ describe("mapMysqlError", () => {
     });
     expect(mapMysqlError(Object.assign(new Error("x"), { code: "ECONNREFUSED", errno: -4078 }), ctx)).toMatchObject({ code: "unreachable" });
     expect(mapMysqlError(Object.assign(new Error("x"), { code: "HANDSHAKE_NO_SSL_SUPPORT" }), ctx)).toMatchObject({ message: /SSL/ });
+    expect(mapMysqlError(Object.assign(new Error("x"), { code: "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED" }), ctx)).toMatchObject({ code: "auth-failed", message: /Set SSL to "Required"/ });
   });
 });
 

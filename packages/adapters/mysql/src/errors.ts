@@ -37,6 +37,12 @@ export function mapMysqlError(err: unknown, ctx: ErrorContext): unknown {
     case "PROTOCOL_CONNECTION_LOST":
     case "ECONNRESET":
       return new TesseraError("unreachable", `The connection to ${ctx.server} was lost.`, options);
+    case "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED":
+      return new TesseraError(
+        "auth-failed",
+        `${ctx.server} signs in with caching_sha2_password, which needs an encrypted connection over a network. Set SSL to "Required".`,
+        options,
+      );
     case "HANDSHAKE_NO_SSL_SUPPORT":
       return new TesseraError("unreachable", `${ctx.server} doesn't accept SSL connections. Set SSL mode to "disable".`, options);
     case "ETIMEDOUT":

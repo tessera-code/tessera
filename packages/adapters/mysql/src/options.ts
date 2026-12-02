@@ -73,6 +73,10 @@ export function connectionConfig(settings: MysqlSettings, secret: string | undef
     ...(secret === undefined ? {} : { password: secret }),
     ...(database ? { database } : {}),
     ...(settings.sslMode === "disable" ? {} : { ssl: { rejectUnauthorized: settings.sslMode === "verify-full" } }),
+    // MySQL 8's default sign-in (caching_sha2_password) without TLS needs the server's RSA
+    // key. Fetching it over a network could let someone swap it and recover the password,
+    // so it's only allowed for this computer, where there is no network path.
+    ...(settings.sslMode === "disable" && LOCAL_HOSTS.has(settings.host.toLowerCase()) ? { allowPublicKeyRetrieval: true } : {}),
     connectTimeout: 15_000,
     dateStrings: true,
     supportBigNumbers: true,
