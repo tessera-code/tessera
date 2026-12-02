@@ -61,17 +61,20 @@ macOS builds run on `main` only, because macOS runners are scarce.
 2. Implement `DatabaseAdapter` from `@tessera/core`. Declare honest `capabilities`; the UI
    reads them to decide which views and actions to show. Describe the connection form in
    `connectionFields` (and set `usesPassword`); the app draws the form from it, so no UI code
-   is needed.
+   is needed. File databases use a `file` field, which gets Browse… (and, with `allowCreate`,
+   New…) buttons that open the system file picker.
 3. Throw `TesseraError` with a code and a message the user can act on. Use
    `fromNetworkError` for network failures, then map the driver's own errors (bad password,
    permission denied, constraint violations, ...).
 4. Honour the `AbortSignal` passed to `read` and `runQuery`, so cancelling stops the work on
-   the server too.
+   the server too. Adapters run in the main process, so a driver that blocks (a synchronous
+   one) must run elsewhere: the SQLite adapter runs `node:sqlite` in a child process, which
+   also lets it stop a running statement by ending that process.
    Implement `analyzeQuery` (SQL adapters can use `analyzeSql` from core): it keeps read-only
    connections read-only and makes destructive statements ask first. Where the engine has
    read-only sessions, open them for read-only connections too.
 5. Add a setup file for the shared contract test suite, which runs against a real database
-   in Docker. See [tests/integration](tests/integration/README.md).
+   in Docker (or, for engines without a server such as SQLite, a temporary file). See [tests/integration](tests/integration/README.md).
 6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts`. Add the adapter package
    **and its database driver** (e.g. `pg`) to the desktop app's dependencies: the build bundles
    `@tessera/*` source but keeps drivers as regular modules, and the packaged app only ships the

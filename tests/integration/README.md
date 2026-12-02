@@ -13,7 +13,8 @@ pnpm test:integration
 Adapters for real databases start them in Docker with
 [Testcontainers](https://node.testcontainers.org/), so you need Docker Desktop (or Podman)
 running. Without it, those suites are skipped locally with a warning; on CI they must run,
-and a missing Docker fails the job.
+and a missing Docker fails the job. SQLite needs no server: its suites use a temporary file
+and always run.
 
 To run a single adapter's suite:
 

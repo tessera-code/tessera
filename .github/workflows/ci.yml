@@ -79,6 +79,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # The SQLite adapter runs out/main/sqlite-host.js in Electron; check it works on each platform.
+      - run: pnpm --filter @tessera/desktop check:sqlite-host
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-out-${{ matrix.os }}

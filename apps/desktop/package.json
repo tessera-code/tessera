@@ -13,7 +13,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
-    "dist": "electron-vite build && electron-builder"
+    "dist": "electron-vite build && electron-builder",
+    "check:sqlite-host": "node scripts/check-sqlite-host.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -32,6 +33,7 @@
     "@tessera/adapter-memory": "workspace:*",
     "@tessera/adapter-mysql": "workspace:*",
     "@tessera/adapter-postgres": "workspace:*",
+    "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*",
     "electron-updater": "^6.8.11",
     "monaco-editor": "^0.58.0",

@@ -17,6 +17,8 @@ export interface SqlDialect {
   backticks?: boolean;
   /** MySQL: backslash escapes in every string, and `#` comments. */
   mysql?: boolean;
+  /** SQLite: `[name]` and ``` `name` ``` identifiers, and `;` inside CREATE TRIGGER … BEGIN … END bodies. */
+  sqlite?: boolean;
 }
 
 interface Token {
@@ -83,7 +85,12 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
       }
       tokens.push({ type: "string", value: sql.slice(i + 1, j), depth });
       i = j + 1;
-    } else if (c === '"' || (dialect.backticks && c === "`")) {
+    } else if (dialect.sqlite && c === "[") {
+      const end = sql.indexOf("]", i + 1);
+      const close = end < 0 ? n : end;
+      tokens.push({ type: "ident", value: sql.slice(i + 1, close), depth });
+      i = close + 1;
+    } else if (c === '"' || ((dialect.backticks || dialect.sqlite) && c === "`")) {
       let j = i + 1;
       while (j < n) {
         if (sql[j] === c && sql[j + 1] === c) j += 2;
@@ -103,6 +110,9 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
       while (j < n && /[\w$]/.test(sql[j]!)) j++;
       tokens.push({ type: "word", value: sql.slice(i, j).toUpperCase(), depth });
       i = j;
+    } else if (c === ";" && dialect.sqlite && inTriggerBody(tokens)) {
+      tokens.push({ type: "punct", value: c, depth });
+      i++;
     } else if (c === ";") {
       finish(i);
       start = i + 1;
@@ -117,6 +127,26 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
   finish(n);
   return statements;
 }
+
+/**
+ * Whether a SQLite statement so far is inside a trigger body, where `;` ends
+ * the trigger's inner statements rather than the CREATE TRIGGER. CASE … END
+ * pairs inside the body balance out.
+ */
+function inTriggerBody(tokens: Token[]): boolean {
+  const words = tokens.filter((t) => t.type === "word").map((t) => t.value);
+  const at = words[1] === "TEMP" || words[1] === "TEMPORARY" ? 2 : 1;
+  if (words[0] !== "CREATE" || words[at] !== "TRIGGER") return false;
+  let open = 0;
+  for (const word of words) {
+    if (word === "BEGIN" || word === "CASE") open++;
+    else if (word === "END") open--;
+  }
+  return open > 0;
+}
+
+/** SQLite pragmas that change the file even without `= value`. */
+const WRITING_PRAGMAS = new Set(["OPTIMIZE", "INCREMENTAL_VACUUM", "WAL_CHECKPOINT", "SHRINK_MEMORY"]);
 
 const READ_COMMANDS = new Set(["SELECT", "WITH", "VALUES", "TABLE", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "FETCH", "MOVE", "CLOSE", "DECLARE"]);
 const CONTROL_COMMANDS = new Set(["BEGIN", "START", "COMMIT", "END", "ROLLBACK", "ABORT", "SAVEPOINT", "RELEASE", "SET", "RESET"]);
@@ -186,6 +216,12 @@ function classify(tokens: Token[]): Pick<StatementAnalysis, "command" | "kind"> 
   // Turning read-only mode off is a write, however it's phrased (SET, set_config(), BEGIN READ WRITE …).
   if (READ_ONLY_ESCAPES.test(text) || /\bREAD WRITE\b/.test(words.join(" ")) || /\bSESSION (?:CHARACTERISTICS|AUTHORIZATION)\b/.test(words.join(" "))) {
     return { command, kind: "write" };
+  }
+  // SQLite: PRAGMA name reads a setting, PRAGMA name = value changes it.
+  if (command === "PRAGMA") {
+    const name = (tokens[2]?.value === "." ? words[2] : words[1]) ?? ""; // PRAGMA [schema.]name
+    const writes = tokens.some((t) => t.type === "punct" && t.value === "=") || WRITING_PRAGMAS.has(name);
+    return { command, kind: writes ? "write" : "read" };
   }
   if (CONTROL_COMMANDS.has(command)) return { command, kind: command === "SET" && words[1] === "ROLE" ? "write" : "control" };
   if (READ_COMMANDS.has(command)) {

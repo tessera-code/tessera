@@ -41,6 +41,16 @@ export interface TesseraApi {
     /** Also closes the connection's session if it is open. */
     delete(id: string): Promise<void>;
   };
+  files: {
+    /** Asks the user to choose a file with the system's file picker. Null when they cancel. */
+    choose(options: FilePickerOptions): Promise<string | null>;
+    /**
+     * Asks the user where to create a new, empty file, and creates it. A file
+     * that already exists there is kept as it is (`existed`), never emptied.
+     * Null when they cancel.
+     */
+    create(options: FilePickerOptions): Promise<CreatedFile | null>;
+  };
   db: {
     /** Engines this build supports. */
     engines(): Promise<EngineInfo[]>;
@@ -187,6 +197,19 @@ export interface IpcError {
 
 export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: IpcError };
 
+export interface FilePickerOptions {
+  title?: string;
+  /** File types to offer, e.g. `{ name: "SQLite databases", extensions: ["db"] }`; `*` matches any. */
+  filters?: { name: string; extensions: string[] }[];
+  /** The file name suggested when creating one. */
+  defaultName?: string;
+}
+
+export interface CreatedFile {
+  path: string;
+  existed: boolean;
+}
+
 type Bridged<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => Promise<infer R>
     ? (...args: A) => Promise<IpcResult<R>>
@@ -204,6 +227,8 @@ export const IpcChannel = {
   connectionsUpdate: "connections:update",
   connectionsDelete: "connections:delete",
   connectionsDuplicate: "connections:duplicate",
+  filesChoose: "files:choose",
+  filesCreate: "files:create",
   dbEngines: "db:engines",
   dbTestConnection: "db:test-connection",
   dbOpen: "db:open",

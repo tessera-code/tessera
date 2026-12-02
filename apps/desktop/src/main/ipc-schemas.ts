@@ -55,3 +55,17 @@ export const connectionTestInputSchema = z.strictObject({
   options: connectionOptionsSchema,
   password: passwordSchema.optional(),
 });
+
+export const filePickerOptionsSchema = z.strictObject({
+  title: z.string().max(200).optional(),
+  filters: z
+    .array(z.strictObject({ name: z.string().max(100), extensions: z.array(z.string().regex(/^(?:\*|[\w-]{1,20})$/)).min(1).max(20) }))
+    .max(10)
+    .optional(),
+  // A bare file name: the folder is always the user's choice in the dialog.
+  defaultName: z
+    .string()
+    .max(200)
+    .regex(/^[^/\\]+$/)
+    .optional(),
+});

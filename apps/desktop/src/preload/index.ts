@@ -14,6 +14,10 @@ const api: TesseraBridge = {
     delete: (id) => ipcRenderer.invoke(IpcChannel.connectionsDelete, id),
     duplicate: (id) => ipcRenderer.invoke(IpcChannel.connectionsDuplicate, id),
   },
+  files: {
+    choose: (options) => ipcRenderer.invoke(IpcChannel.filesChoose, options),
+    create: (options) => ipcRenderer.invoke(IpcChannel.filesCreate, options),
+  },
   db: {
     engines: () => ipcRenderer.invoke(IpcChannel.dbEngines),
     testConnection: (input) => ipcRenderer.invoke(IpcChannel.dbTestConnection, input),

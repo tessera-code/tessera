@@ -16,4 +16,9 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", ignoreRestSiblings: true }],
     },
   },
+  {
+    // Build and CI scripts run in Node.
+    files: ["**/scripts/**/*.{js,mjs}"],
+    languageOptions: { globals: globals.node },
+  },
 );

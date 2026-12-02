@@ -20,6 +20,7 @@ export function editorLanguage(engine: EngineId | undefined, capabilities?: Adap
 export function sqlDialect(engine: EngineId | undefined): SqlDialect {
   if (engine === "postgres") return { dollarQuotes: true };
   if (engine === "mysql") return { mysql: true, backticks: true };
+  if (engine === "sqlite") return { sqlite: true };
   return {};
 }
 

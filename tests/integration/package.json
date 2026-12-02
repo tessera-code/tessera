@@ -13,6 +13,7 @@
     "@tessera/adapter-memory": "workspace:*",
     "@tessera/adapter-mysql": "workspace:*",
     "@tessera/adapter-postgres": "workspace:*",
+    "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*"
   },
   "devDependencies": {
