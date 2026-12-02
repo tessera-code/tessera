@@ -108,7 +108,12 @@ interface FieldBase {
  * that default in `placeholder` (or as a choice labelled e.g. "Automatic").
  */
 export type ConnectionField =
-  | (FieldBase & { kind: "text"; placeholder?: string })
+  | (FieldBase & {
+      kind: "text";
+      placeholder?: string;
+      /** A connection string, which must not hold a password (user:password@): passwords belong in the keychain. The form refuses one. */
+      rejectsPassword?: boolean;
+    })
   | (FieldBase & { kind: "number"; placeholder?: string; min?: number; max?: number })
   | (FieldBase & { kind: "boolean" })
   | (FieldBase & {

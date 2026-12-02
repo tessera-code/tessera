@@ -1,0 +1,20 @@
+{
+  "name": "@tessera/adapter-mongodb",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MongoDB adapter for Tessera, using the official mongodb driver.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/core": "workspace:*",
+    "mongodb": "^7.9.1"
+  }
+}

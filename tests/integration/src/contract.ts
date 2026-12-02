@@ -9,7 +9,7 @@ import type {
   ObjectRef,
   ReadOptions,
 } from "@tessera/core";
-import { CONTRACT_ROWS, NEW_ROW } from "./dataset.js";
+import { CONTRACT_ROWS, NEW_ROW, type ContractRow } from "./dataset.js";
 
 /** What an adapter's setup file provides to run the contract against it. */
 export interface ContractFixture {
@@ -19,6 +19,8 @@ export interface ContractFixture {
   secret?: string;
   /** The contract table, e.g. `{ path: ["tessera", "public", "tessera_contract"], kind: "table" }`. */
   target: ObjectRef;
+  /** The key field, when it isn't called `id` (e.g. MongoDB's `_id`). It holds each row's `id`. */
+  key?: string;
   /** (Re)creates the contract table holding exactly CONTRACT_ROWS. Runs before every test, on a connected adapter. */
   reset(adapter: DatabaseAdapter): Promise<void>;
   queries: {
@@ -73,8 +75,11 @@ export function defineAdapterContract(
     });
 
     const target = () => fixture.target;
+    const key = () => fixture.key ?? "id";
+    /** A contract row as the adapter stores it, with its id under the key field. */
+    const asRecord = (r: ContractRow): DataRecord => ({ [key()]: r.id, name: r.name, score: r.score });
     const readAll = (options: Omit<ReadOptions, "limit"> = {}) => readAllPages(adapter, target(), options);
-    const idsMatching = async (...filters: Filter[]) => (await readAll({ filters })).map((r) => r["id"]).sort(byNumber);
+    const idsMatching = async (...filters: Filter[]) => (await readAll({ filters })).map((r) => r[key()]).sort(byNumber);
 
     describe("factory and connection", () => {
       it("declares the engine and capabilities it implements", () => {
@@ -139,10 +144,10 @@ export function defineAdapterContract(
       it("describes the contract table's fields and key", async () => {
         const info = await adapter.describe(target());
         expect(info.ref).toEqual(target());
-        expect(info.keyFields).toEqual(["id"]);
+        expect(info.keyFields).toEqual([key()]);
         const fields = Object.fromEntries(info.fields.map((f) => [f.name, f]));
-        expect(Object.keys(fields)).toEqual(expect.arrayContaining(["id", "name", "score"]));
-        expect(fields["id"]).toMatchObject({ isPrimaryKey: true, nullable: false });
+        expect(Object.keys(fields)).toEqual(expect.arrayContaining([key(), "name", "score"]));
+        expect(fields[key()]).toMatchObject({ isPrimaryKey: true, nullable: false });
         expect(fields["name"]).toMatchObject({ isPrimaryKey: false, nullable: false });
         expect(fields["score"]).toMatchObject({ isPrimaryKey: false, nullable: true });
         if (info.approximateCount !== undefined) expect(info.approximateCount).toBeGreaterThanOrEqual(0);
@@ -163,7 +168,7 @@ export function defineAdapterContract(
           const page = await adapter.read(target(), cursor === undefined ? { limit: 50 } : { limit: 50, cursor });
           expect(page.records.length).toBeLessThanOrEqual(50);
           pages.push(page.records.length);
-          ids.push(...page.records.map((r) => r["id"]));
+          ids.push(...page.records.map((r) => r[key()]));
           cursor = page.nextCursor;
         } while (cursor !== undefined);
         expect(pages.length).toBeGreaterThanOrEqual(3);
@@ -171,33 +176,33 @@ export function defineAdapterContract(
       });
 
       it("returns values exactly as stored, as plain JSON-compatible data", async () => {
-        const records = await readAll({ sort: [{ field: "id", direction: "asc" }] });
-        expect(records.map(({ id, name, score }) => ({ id, name, score }))).toEqual(CONTRACT_ROWS);
+        const records = await readAll({ sort: [{ field: key(), direction: "asc" }] });
+        expect(records.map((r) => ({ id: r[key()], name: r["name"], score: r["score"] }))).toEqual(CONTRACT_ROWS);
         expect(JSON.parse(JSON.stringify(records))).toEqual(records);
       });
 
       it("returns field info with each page", async () => {
         const page = await adapter.read(target(), { limit: 1 });
-        expect(page.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "score"]));
+        expect(page.fields.map((f) => f.name)).toEqual(expect.arrayContaining([key(), "name", "score"]));
       });
 
       it("sorts, including across pages", async () => {
-        const desc = await adapter.read(target(), { limit: 5, sort: [{ field: "id", direction: "desc" }] });
-        expect(desc.records.map((r) => r["id"])).toEqual([120, 119, 118, 117, 116]);
+        const desc = await adapter.read(target(), { limit: 5, sort: [{ field: key(), direction: "desc" }] });
+        expect(desc.records.map((r) => r[key()])).toEqual([120, 119, 118, 117, 116]);
         const byName = await adapter.read(target(), { limit: 3, sort: [{ field: "name", direction: "asc" }] });
         expect(byName.records.map((r) => r["name"])).toEqual(["name-001", "name-002", "name-003"]);
-        const all = await readAll({ sort: [{ field: "id", direction: "asc" }] });
-        expect(all.map((r) => r["id"])).toEqual(CONTRACT_ROWS.map((r) => r.id));
+        const all = await readAll({ sort: [{ field: key(), direction: "asc" }] });
+        expect(all.map((r) => r[key()])).toEqual(CONTRACT_ROWS.map((r) => r.id));
       });
 
       it("filters with every operator", async () => {
         const expected = (keep: (r: (typeof CONTRACT_ROWS)[number]) => boolean) => CONTRACT_ROWS.filter(keep).map((r) => r.id);
-        expect(await idsMatching({ field: "id", op: "eq", value: 7 })).toEqual([7]);
-        expect(await idsMatching({ field: "id", op: "neq", value: 7 })).toEqual(expected((r) => r.id !== 7));
-        expect(await idsMatching({ field: "id", op: "lt", value: 4 })).toEqual([1, 2, 3]);
-        expect(await idsMatching({ field: "id", op: "lte", value: 3 })).toEqual([1, 2, 3]);
-        expect(await idsMatching({ field: "id", op: "gt", value: 117 })).toEqual([118, 119, 120]);
-        expect(await idsMatching({ field: "id", op: "gte", value: 118 })).toEqual([118, 119, 120]);
+        expect(await idsMatching({ field: key(), op: "eq", value: 7 })).toEqual([7]);
+        expect(await idsMatching({ field: key(), op: "neq", value: 7 })).toEqual(expected((r) => r.id !== 7));
+        expect(await idsMatching({ field: key(), op: "lt", value: 4 })).toEqual([1, 2, 3]);
+        expect(await idsMatching({ field: key(), op: "lte", value: 3 })).toEqual([1, 2, 3]);
+        expect(await idsMatching({ field: key(), op: "gt", value: 117 })).toEqual([118, 119, 120]);
+        expect(await idsMatching({ field: key(), op: "gte", value: 118 })).toEqual([118, 119, 120]);
         expect(await idsMatching({ field: "name", op: "contains", value: "NAME-01" })).toEqual(expected((r) => r.name.startsWith("name-01")));
         expect(await idsMatching({ field: "score", op: "isNull" })).toEqual(expected((r) => r.score === null));
         expect(await idsMatching({ field: "score", op: "notNull" })).toEqual(expected((r) => r.score !== null));
@@ -205,7 +210,7 @@ export function defineAdapterContract(
       });
 
       it("combines filters with AND", async () => {
-        expect(await idsMatching({ field: "id", op: "gt", value: 100 }, { field: "score", op: "isNull" })).toEqual([110, 120]);
+        expect(await idsMatching({ field: key(), op: "gt", value: 100 }, { field: "score", op: "isNull" })).toEqual([110, 120]);
       });
 
       it("rejects a filter on an unknown field as invalid-input", async () => {
@@ -221,29 +226,29 @@ export function defineAdapterContract(
 
     describe("writing", () => {
       it("inserts a record", async () => {
-        expect(await adapter.insert(target(), [{ ...NEW_ROW }])).toEqual({ affected: 1 });
-        const [row] = await readAll({ filters: [{ field: "id", op: "eq", value: NEW_ROW.id }] });
-        expect(row).toMatchObject(NEW_ROW);
+        expect(await adapter.insert(target(), [asRecord(NEW_ROW)])).toEqual({ affected: 1 });
+        const [row] = await readAll({ filters: [{ field: key(), op: "eq", value: NEW_ROW.id }] });
+        expect(row).toMatchObject(asRecord(NEW_ROW));
       });
 
       it("rejects a duplicate key with constraint-violation and changes nothing", async () => {
-        await expectCode(adapter.insert(target(), [{ id: 1, name: "dup", score: 1.5 }]), "constraint-violation");
+        await expectCode(adapter.insert(target(), [asRecord({ id: 1, name: "dup", score: 1.5 })]), "constraint-violation");
         expect(await readAll()).toHaveLength(CONTRACT_ROWS.length);
       });
 
       it("updates a record by key, including setting null", async () => {
-        expect(await adapter.update(target(), { id: 5 }, { name: "renamed", score: null })).toEqual({ affected: 1 });
-        const [row] = await readAll({ filters: [{ field: "id", op: "eq", value: 5 }] });
-        expect(row).toMatchObject({ id: 5, name: "renamed", score: null });
+        expect(await adapter.update(target(), { [key()]: 5 }, { name: "renamed", score: null })).toEqual({ affected: 1 });
+        const [row] = await readAll({ filters: [{ field: key(), op: "eq", value: 5 }] });
+        expect(row).toMatchObject(asRecord({ id: 5, name: "renamed", score: null }));
       });
 
       it("updates nothing when the key doesn't exist", async () => {
-        expect(await adapter.update(target(), { id: 9999 }, { name: "ghost" })).toEqual({ affected: 0 });
+        expect(await adapter.update(target(), { [key()]: 9999 }, { name: "ghost" })).toEqual({ affected: 0 });
       });
 
       it("deletes records by key and counts only the ones that existed", async () => {
-        expect(await adapter.delete(target(), [{ id: 1 }, { id: 2 }, { id: 9999 }])).toEqual({ affected: 2 });
-        expect(await idsMatching({ field: "id", op: "lte", value: 3 })).toEqual([3]);
+        expect(await adapter.delete(target(), [{ [key()]: 1 }, { [key()]: 2 }, { [key()]: 9999 }])).toEqual({ affected: 2 });
+        expect(await idsMatching({ field: key(), op: "lte", value: 3 })).toEqual([3]);
       });
     });
 
@@ -255,13 +260,13 @@ export function defineAdapterContract(
       it("applies deletes, then updates, then inserts together", async (ctx) => {
         if (!adapter.applyChanges) return ctx.skip();
         const result = await adapter.applyChanges(target(), {
-          deletes: [{ id: 1 }],
-          updates: [{ key: { id: 2 }, changes: { name: "two" } }],
-          inserts: [{ ...NEW_ROW }, { id: 1, name: "reinserted", score: null }],
+          deletes: [{ [key()]: 1 }],
+          updates: [{ key: { [key()]: 2 }, changes: { name: "two" } }],
+          inserts: [asRecord(NEW_ROW), asRecord({ id: 1, name: "reinserted", score: null })],
         });
         expect(result).toEqual({ deleted: 1, updated: 1, inserted: 2 });
-        const rows = await readAll({ filters: [{ field: "id", op: "lte", value: 2 }], sort: [{ field: "id", direction: "asc" }] });
-        expect(rows.map(({ id, name }) => ({ id, name }))).toEqual([
+        const rows = await readAll({ filters: [{ field: key(), op: "lte", value: 2 }], sort: [{ field: key(), direction: "asc" }] });
+        expect(rows.map((r) => ({ id: r[key()], name: r["name"] }))).toEqual([
           { id: 1, name: "reinserted" },
           { id: 2, name: "two" },
         ]);
@@ -271,38 +276,38 @@ export function defineAdapterContract(
         if (!adapter.applyChanges) return ctx.skip();
         await expectCode(
           adapter.applyChanges(target(), {
-            deletes: [{ id: 3 }],
-            updates: [{ key: { id: 4 }, changes: { name: "changed" } }],
-            inserts: [{ id: 5, name: "duplicate", score: 1.5 }],
+            deletes: [{ [key()]: 3 }],
+            updates: [{ key: { [key()]: 4 }, changes: { name: "changed" } }],
+            inserts: [asRecord({ id: 5, name: "duplicate", score: 1.5 })],
           }),
           "constraint-violation",
         );
-        expect(await idsMatching({ field: "id", op: "eq", value: 3 })).toEqual([3]);
-        const [row4] = await readAll({ filters: [{ field: "id", op: "eq", value: 4 }] });
+        expect(await idsMatching({ field: key(), op: "eq", value: 3 })).toEqual([3]);
+        const [row4] = await readAll({ filters: [{ field: key(), op: "eq", value: 4 }] });
         expect(row4?.["name"]).toBe("name-004");
       });
 
       it("rolls back when an update or delete matches no row", async (ctx) => {
         if (!adapter.applyChanges) return ctx.skip();
         await expectCode(
-          adapter.applyChanges(target(), { deletes: [{ id: 6 }], updates: [{ key: { id: 99_999 }, changes: { name: "ghost" } }] }),
+          adapter.applyChanges(target(), { deletes: [{ [key()]: 6 }], updates: [{ key: { [key()]: 99_999 }, changes: { name: "ghost" } }] }),
           "not-found",
         );
-        expect(await idsMatching({ field: "id", op: "eq", value: 6 })).toEqual([6]);
+        expect(await idsMatching({ field: key(), op: "eq", value: 6 })).toEqual([6]);
       });
 
       it("previews changes without applying them", async (ctx) => {
         if (!adapter.previewChanges) return ctx.skip();
         const preview = await adapter.previewChanges(target(), {
-          deletes: [{ id: 7 }],
-          updates: [{ key: { id: 8 }, changes: { name: "it's previewed" } }],
-          inserts: [{ ...NEW_ROW }],
+          deletes: [{ [key()]: 7 }],
+          updates: [{ key: { [key()]: 8 }, changes: { name: "it's previewed" } }],
+          inserts: [asRecord(NEW_ROW)],
         });
         expect(preview.length).toBeGreaterThanOrEqual(3);
         // How values are quoted depends on the engine; the value must be there.
         expect(preview.join("\n")).toMatch(/it.{1,2}s previewed/);
-        expect(await idsMatching({ field: "id", op: "eq", value: 7 })).toEqual([7]);
-        expect(await idsMatching({ field: "id", op: "eq", value: NEW_ROW.id })).toEqual([]);
+        expect(await idsMatching({ field: key(), op: "eq", value: 7 })).toEqual([7]);
+        expect(await idsMatching({ field: key(), op: "eq", value: NEW_ROW.id })).toEqual([]);
       });
     });
 
@@ -312,7 +317,7 @@ export function defineAdapterContract(
         expect(result.durationMs).toBeGreaterThanOrEqual(0);
         const rows = result.results.find((r) => r.records.length > 0);
         expect(rows?.records).toHaveLength(CONTRACT_ROWS.length);
-        expect(rows?.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "score"]));
+        expect(rows?.fields.map((f) => f.name)).toEqual(expect.arrayContaining([key(), "name", "score"]));
       });
 
       it("analyses queries when it can: reads are reads, destructive statements are flagged", (ctx) => {

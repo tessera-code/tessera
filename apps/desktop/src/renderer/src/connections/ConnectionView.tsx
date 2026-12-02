@@ -146,7 +146,7 @@ function Workspace({
         selected={active?.kind === "object" ? active.target : null}
         onOpen={(target, view) => setState((s) => openTab(s, target, view))}
         onOpenQuery={
-          (engine?.capabilities.queryLanguage ?? "sql") === "sql" ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
+          ["sql", "mongo"].includes(engine?.capabilities.queryLanguage ?? "sql") ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
         }
         onCopy={copy}
       />
