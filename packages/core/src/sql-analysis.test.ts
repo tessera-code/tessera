@@ -101,3 +101,18 @@ describe("analyzeSql", () => {
     ).toEqual([null, null, null, null, null, null, null]);
   });
 });
+
+describe("statementAt", () => {
+  const sql = "SELECT 1;\n\n-- note\nSELECT 'a;b'\n  FROM t;\nDELETE FROM t WHERE id = 1";
+  it("finds the statement around the cursor, with its position", async () => {
+    const { statementAt } = await import("./sql-analysis.js");
+    expect(statementAt(sql, 3, pg)?.text).toBe("SELECT 1");
+    expect(statementAt(sql, sql.indexOf("FROM t;"), pg)?.text).toBe("-- note\nSELECT 'a;b'\n  FROM t");
+    const last = statementAt(sql, sql.length, pg)!;
+    expect(last.text).toBe("DELETE FROM t WHERE id = 1");
+    expect(sql.slice(last.start, last.end)).toBe(last.text);
+    // Just after "SELECT 1;" the cursor still belongs to it.
+    expect(statementAt(sql, 9, pg)?.text).toBe("SELECT 1");
+    expect(statementAt("", 0, pg)).toBeUndefined();
+  });
+});

@@ -180,3 +180,14 @@ export function changesConnection(existing: ConnectionSummary, patch: Connection
   if (patch.readOnly !== undefined && patch.readOnly !== existing.readOnly) return true;
   return patch.options !== undefined && JSON.stringify(patch.options) !== JSON.stringify(existing.options);
 }
+
+/**
+ * The database a connection opens first: its own setting, else the engine's
+ * default (the placeholder of its "database" field, e.g. "postgres").
+ */
+export function defaultDatabase(connection: Pick<ConnectionSummary, "options">, engine?: EngineInfo): string | undefined {
+  const set = connection.options["database"];
+  if (typeof set === "string" && set.trim()) return set.trim();
+  const field = engine?.connectionFields.find((f) => f.key === "database");
+  return field && "placeholder" in field && field.placeholder ? field.placeholder : undefined;
+}

@@ -72,3 +72,37 @@ export function filterForValue(field: string, value: unknown): Filter {
   if (typeof value === "object") return { field, op: "eq", value: JSON.stringify(value) };
   return { field, op: "eq", value };
 }
+
+const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+/** Orders two cell values: NULLs last, numbers (and numeric text) by value, everything else as text. */
+export function compareValues(a: unknown, b: unknown): number {
+  const aNull = a === null || a === undefined;
+  const bNull = b === null || b === undefined;
+  if (aNull || bNull) return aNull === bNull ? 0 : aNull ? 1 : -1;
+  const an = typeof a === "number" ? a : typeof a === "string" && NUMBER_TEXT.test(a) ? Number(a) : NaN;
+  const bn = typeof b === "number" ? b : typeof b === "string" && NUMBER_TEXT.test(b) ? Number(b) : NaN;
+  if (!Number.isNaN(an) && !Number.isNaN(bn)) return an - bn;
+  if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
+  const at = typeof a === "object" ? JSON.stringify(a) : String(a);
+  const bt = typeof b === "object" ? JSON.stringify(b) : String(b);
+  return at.localeCompare(bt, undefined, { numeric: true });
+}
+
+/** Sorts loaded rows in memory (for query results; tables sort on the server). Stable; NULLs stay last either way. */
+export function sortRows<R extends Record<string, unknown>>(rows: R[], sort: Sort): R[] {
+  if (sort.length === 0) return rows;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((x, y) => {
+      for (const { field, direction } of sort) {
+        const a = x.row[field];
+        const b = y.row[field];
+        const nulls = (a === null || a === undefined) !== (b === null || b === undefined);
+        const c = compareValues(a, b);
+        if (c !== 0) return nulls || direction === "asc" ? c : -c;
+      }
+      return x.index - y.index;
+    })
+    .map(({ row }) => row);
+}

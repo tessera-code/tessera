@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import type { AdapterCapabilities } from "@tessera/core";
+import { addToHistory, editorLanguage, qualifiedName, referencedTables, selectStatement, sqlName } from "./query-model";
+
+const pgCaps: AdapterCapabilities = { model: "relational", queryLanguage: "sql", transactions: true, schemas: true };
+const memCaps: AdapterCapabilities = { ...pgCaps, transactions: false, schemas: false };
+
+describe("query helpers", () => {
+  it("picks the editor language per engine", () => {
+    expect(editorLanguage("postgres", pgCaps)).toBe("pgsql");
+    expect(editorLanguage("memory", memCaps)).toBe("sql");
+    expect(editorLanguage("mongodb", { ...pgCaps, queryLanguage: "mongo" })).toBe("javascript");
+  });
+
+  it("quotes names only when needed", () => {
+    expect(sqlName("orders")).toBe("orders");
+    expect(sqlName("Order Items")).toBe('"Order Items"');
+    expect(sqlName('we"ird')).toBe('"we""ird"');
+    expect(sqlName("Orders", "mysql")).toBe("`Orders`");
+  });
+
+  it("writes a starting SELECT without the database or the public schema", () => {
+    expect(selectStatement({ path: ["shop", "public", "orders"], kind: "table" }, "postgres", pgCaps)).toBe("SELECT *\nFROM orders\nLIMIT 100;\n");
+    expect(qualifiedName({ path: ["shop", "Sales", "Orders"], kind: "table" }, "postgres", pgCaps)).toBe('"Sales"."Orders"');
+    expect(qualifiedName({ path: ["demo", "customers"], kind: "table" }, "memory", memCaps)).toBe("demo.customers");
+    expect(selectStatement({ path: ["db", "c"], kind: "collection" }, "mongodb", { ...pgCaps, queryLanguage: "mongo" })).toBe("");
+  });
+
+  it("finds the tables a statement uses, by name and alias", () => {
+    const refs = referencedTables(`SELECT o.id, c.name FROM shop.orders o JOIN "Sales"."Customer List" AS c ON c.id = o.customer_id WHERE x`);
+    expect(Object.fromEntries(refs)).toEqual({ orders: "shop.orders", o: "shop.orders", "Customer List": "Sales.Customer List", c: "Sales.Customer List" });
+    expect(Object.fromEntries(referencedTables("UPDATE people SET a = 1 WHERE id = 2"))).toEqual({ people: "people" });
+    expect(Object.fromEntries(referencedTables("DELETE FROM t WHERE id = 1"))).toEqual({ t: "t" });
+  });
+
+  it("keeps history newest first, replacing a repeat of the latest query", () => {
+    const e = (text: string, at: number) => ({ text, at, ok: true, summary: "" });
+    let h = addToHistory([], e("SELECT 1", 1));
+    h = addToHistory(h, e("SELECT 2", 2));
+    h = addToHistory(h, e("SELECT 2", 3));
+    expect(h.map((x) => [x.text, x.at])).toEqual([
+      ["SELECT 2", 3],
+      ["SELECT 1", 1],
+    ]);
+  });
+});
