@@ -16,9 +16,9 @@ export interface CellDisplay {
 }
 
 const MAX_CELL_CHARS = 200;
-const NUMERIC_TYPE = /^(?:numeric|decimal|money|bigint|smallint|integer|int\d?|real|double|float\d?|number|long|serial|bigserial)\b/i;
+const NUMERIC_TYPE = /^(?:numeric|decimal|money|bigint|smallint|mediumint|tinyint|integer|int\d?|real|double|float\d?|number|long|serial|bigserial)\b/i;
 const DATE_TYPE = /date|time/i;
-const BINARY_TYPE = /bytea|binary|blob|bytes/i;
+const BINARY_TYPE = /bytea|binary|blob|bytes|^bit\b/i;
 
 export function displayCell(value: unknown, field?: Pick<FieldInfo, "type">): CellDisplay {
   if (value === null || value === undefined) return { kind: "null", text: "NULL" };

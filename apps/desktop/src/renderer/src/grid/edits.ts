@@ -140,7 +140,7 @@ export function duplicateValues(row: DataRecord, keyFields: readonly string[]): 
 
 // --- turning typed text into values ---
 
-const NUMERIC = /^(?:numeric|decimal|money|bigint|smallint|integer|int\d?|real|double|float\d?|number|long|serial|bigserial)\b/i;
+const NUMERIC = /^(?:numeric|decimal|money|bigint|smallint|mediumint|tinyint|integer|int\d?|real|double|float\d?|number|long|serial|bigserial)\b/i;
 const BOOLEAN = /^bool/i;
 const JSON_TYPE = /^jsonb?$|^json\b|^object|^array/i;
 const TEXT = /char|text|string|citext|name|uuid/i;
@@ -166,6 +166,8 @@ export function parseEditValue(text: string, field?: Pick<FieldInfo, "type">): {
     return { error: "Enter true or false." };
   }
   if (NUMERIC.test(type)) {
+    // MySQL's BOOLEAN is TINYINT(1): accept true/false too.
+    if (/^tinyint\(1\)/i.test(type) && /^(true|false)$/i.test(trimmed)) return { value: /^true$/i.test(trimmed) ? 1 : 0 };
     if (!/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return { error: "Enter a number." };
     const n = Number(trimmed);
     return { value: Number.isSafeInteger(n) || (!Number.isInteger(n) && String(n) === trimmed) ? n : trimmed };

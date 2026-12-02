@@ -1,5 +1,6 @@
 import { TesseraError, type AdapterFactory, type EngineId } from "@tessera/core";
 import memoryAdapter from "@tessera/adapter-memory";
+import mysqlAdapter from "@tessera/adapter-mysql";
 import postgresAdapter from "@tessera/adapter-postgres";
 import type { EngineInfo } from "../../shared/ipc";
 
@@ -35,7 +36,7 @@ export class AdapterRegistry {
  * `dev` adds the in-memory fake, which never ships in release builds.
  */
 export function createRegistry({ dev }: { dev: boolean }): AdapterRegistry {
-  const registry = new AdapterRegistry().register(postgresAdapter);
+  const registry = new AdapterRegistry().register(postgresAdapter).register(mysqlAdapter);
   if (dev) registry.register(memoryAdapter);
   return registry;
 }
