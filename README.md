@@ -6,7 +6,8 @@ Postgres, MySQL, SQLite, MongoDB and more from one app, on macOS, Windows and Li
 Tessera is free and open source (Apache-2.0). Some advanced features will need a one-time
 licence.
 
-> Status: early development. The app shell runs; database support is being built.
+> Status: pre-release. It works with PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, SQL Server, Oracle
+> and Redis; see [docs/status.md](docs/status.md) for what is done and what comes next.
 
 ## Layout
 

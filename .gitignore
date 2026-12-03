@@ -9,6 +9,7 @@ release/
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+!.vscode/launch.json
 # The private licensed-features repo is pulled in here by release CI only.
 pro/
 *.tsbuildinfo
