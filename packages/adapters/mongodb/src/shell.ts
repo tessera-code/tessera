@@ -14,6 +14,7 @@ import {
   type Collection,
   type Db,
   type Document,
+  type FindCursor,
   type MongoClient,
 } from "mongodb";
 import {
@@ -199,6 +200,73 @@ async function runDbMethod(db: Db, session: ShellSession, method: string, args: 
 
 const CURSOR_NOOPS = new Set(["toArray", "pretty", "itcount"]);
 
+/** A find() statement's cursor with its chained steps applied, and the explain() verbosity if it asks for one. */
+function findCursor(coll: Collection, args: ShellValue[], chain: ShellStep[], read: Document): { cursor: FindCursor<Document>; explain: unknown } {
+  const [a, b] = args;
+  const cursor = coll.find(asDoc(a), { ...read, ...(b === undefined ? {} : { projection: asDoc(b) }) });
+  let explain: unknown;
+  for (const step of chain) {
+    const [x] = step.args;
+    switch (step.method) {
+      case "sort":
+        cursor.sort(asDoc(x));
+        break;
+      case "limit":
+        cursor.limit(Number(x));
+        break;
+      case "skip":
+        cursor.skip(Number(x));
+        break;
+      case "project":
+      case "projection":
+        cursor.project(asDoc(x));
+        break;
+      case "hint":
+        cursor.hint(typeof x === "string" ? x : asDoc(x));
+        break;
+      case "maxTimeMS":
+        cursor.maxTimeMS(Number(x));
+        break;
+      case "collation":
+        cursor.collation(asDoc(x) as never);
+        break;
+      case "batchSize":
+        cursor.batchSize(Number(x));
+        break;
+      case "comment":
+        cursor.comment(String(x));
+        break;
+      case "explain":
+        explain = x ?? "queryPlanner";
+        break;
+      default:
+        if (!CURSOR_NOOPS.has(step.method)) throw new ShellSyntaxError(`.${step.method}() isn't supported after find().`);
+    }
+  }
+  return { cursor, explain };
+}
+
+/**
+ * For export: the cursor a find() or aggregate() statement reads, so its
+ * documents can be streamed without a row cap. Undefined for any other
+ * statement, and for explain().
+ */
+export function statementCursor(st: ShellStatement, session: ShellSession, signal?: AbortSignal): AbstractCursor<Document> | undefined {
+  const read = { ...RAW_BSON, ...(signal ? { signal } : {}) };
+  const db: Db = session.client.db(("database" in st && st.database) || session.database);
+  if (st.kind === "db" && st.method === "aggregate") return db.aggregate(asDoc(st.args[0]) as unknown as Document[], { ...read, ...asDoc(st.args[1]) });
+  if (st.kind !== "collection") return undefined;
+  const coll = db.collection(st.collection);
+  if (st.method === "find") {
+    const { cursor, explain } = findCursor(coll, st.args, st.chain, read);
+    return explain === undefined ? cursor : undefined;
+  }
+  if (st.method === "aggregate" && st.chain.every((step) => CURSOR_NOOPS.has(step.method))) {
+    return coll.aggregate((st.args[0] === undefined ? [] : toBson(st.args[0])) as Document[], { ...read, ...asDoc(st.args[1]) });
+  }
+  return undefined;
+}
+
 async function runCollectionMethod(
   coll: Collection,
   method: string,
@@ -210,46 +278,7 @@ async function runCollectionMethod(
   const [a, b, c] = args;
   switch (method) {
     case "find": {
-      const cursor = coll.find(asDoc(a), { ...read, ...(b === undefined ? {} : { projection: asDoc(b) }) });
-      let explain: unknown;
-      for (const step of chain) {
-        const [x] = step.args;
-        switch (step.method) {
-          case "sort":
-            cursor.sort(asDoc(x));
-            break;
-          case "limit":
-            cursor.limit(Number(x));
-            break;
-          case "skip":
-            cursor.skip(Number(x));
-            break;
-          case "project":
-          case "projection":
-            cursor.project(asDoc(x));
-            break;
-          case "hint":
-            cursor.hint(typeof x === "string" ? x : asDoc(x));
-            break;
-          case "maxTimeMS":
-            cursor.maxTimeMS(Number(x));
-            break;
-          case "collation":
-            cursor.collation(asDoc(x) as never);
-            break;
-          case "batchSize":
-            cursor.batchSize(Number(x));
-            break;
-          case "comment":
-            cursor.comment(String(x));
-            break;
-          case "explain":
-            explain = x ?? "queryPlanner";
-            break;
-          default:
-            if (!CURSOR_NOOPS.has(step.method)) throw new ShellSyntaxError(`.${step.method}() isn't supported after find().`);
-        }
-      }
+      const { cursor, explain } = findCursor(coll, args, chain, read);
       if (explain !== undefined) return one(await cursor.explain(explain as never), max);
       return documentsResult(await collect(cursor, max), max);
     }

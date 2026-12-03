@@ -108,3 +108,20 @@ export interface ChangeSetResult {
   updated: number;
   inserted: number;
 }
+
+/**
+ * What `DatabaseAdapter.stream` reads: a table's records, filtered and
+ * sorted as `read` would, or the records of one query statement.
+ */
+export type StreamSource =
+  | { kind: "read"; target: ObjectRef; filters?: Filter[]; sort?: ReadOptions["sort"] }
+  | { kind: "query"; text: string };
+
+/**
+ * Consecutive records from `stream`. `fields` describes these records; in
+ * schemaless stores it can differ from one batch to the next.
+ */
+export interface RecordBatch {
+  fields: FieldInfo[];
+  records: DataRecord[];
+}

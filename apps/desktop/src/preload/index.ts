@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IpcChannel, type TesseraBridge, type TesseraEvents, type UpdateStatus } from "../shared/ipc";
+import { IpcChannel, type ExportProgress, type TesseraBridge, type TesseraEvents, type UpdateStatus } from "../shared/ipc";
 
 // Every handler in main resolves to an IpcResult and never throws, so these
 // just forward. The renderer unwraps results with `unwrapBridge`.
@@ -49,6 +49,11 @@ const api: TesseraBridge = {
     putKey: (connectionId, target, key, entry) => ipcRenderer.invoke(IpcChannel.dbPutKey, connectionId, target, key, entry),
     cancel: (requestId) => ipcRenderer.invoke(IpcChannel.dbCancel, requestId),
   },
+  exports: {
+    csv: (request) => ipcRenderer.invoke(IpcChannel.exportsCsv, request),
+    cancel: (requestId) => ipcRenderer.invoke(IpcChannel.exportsCancel, requestId),
+    reveal: (path) => ipcRenderer.invoke(IpcChannel.exportsReveal, path),
+  },
   ssh: {
     trustHostKey: (key) => ipcRenderer.invoke(IpcChannel.sshTrustHostKey, key),
   },
@@ -66,6 +71,7 @@ function listen<T extends unknown[]>(channel: string, listener: (...args: T) => 
 const events: TesseraEvents = {
   onUpdateStatus: (listener) => listen<[UpdateStatus]>(IpcChannel.eventUpdateStatus, listener),
   onShowUpdates: (listener) => listen<[]>(IpcChannel.eventShowUpdates, listener),
+  onExportProgress: (listener) => listen<[ExportProgress]>(IpcChannel.eventExportProgress, listener),
 };
 
 contextBridge.exposeInMainWorld("tesseraEvents", events);

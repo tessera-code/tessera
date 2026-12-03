@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { app, BrowserWindow, dialog, shell } from "electron";
 import { createRegistry } from "./adapters/registry";
 import { ConnectionService } from "./connections/connection-service";
+import { ExportService } from "./export/export-service";
+import { chooseExportDestination } from "./files";
 import { registerIpc } from "./ipc";
 import { SessionManager } from "./sessions/session-manager";
 import { sshTunnels } from "./sessions/tunnels";
@@ -133,7 +135,15 @@ void app.whenReady().then(async () => {
   const registry = createRegistry({ dev: !app.isPackaged });
   const sessions = new SessionManager({ registry, connections, tunnels: sshTunnels(knownHosts) });
   const updates = createUpdates(settings);
-  registerIpc({ connections, sessions, registry, updates, knownHosts });
+  const exports = new ExportService({
+    sessions,
+    chooseDestination: chooseExportDestination,
+    progress: (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannel.eventExportProgress, progress);
+    },
+    showInFolder: (path) => shell.showItemInFolder(path),
+  });
+  registerIpc({ connections, sessions, registry, updates, knownHosts, exports });
   closeSessionsOnQuit(sessions);
   installMenu(() => {
     void updates.check();

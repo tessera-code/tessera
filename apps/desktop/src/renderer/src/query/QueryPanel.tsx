@@ -13,7 +13,8 @@ import { addToHistory, editorLanguage, loadHistory, saveHistory, sqlDialect, typ
 type RunState =
   | { state: "idle" }
   | { state: "running"; requestId: string; started: number }
-  | { state: "done"; result: ResultSet }
+  /** `text` is what ran, so a result can be exported in full by running it again. */
+  | { state: "done"; result: ResultSet; text: string }
   | { state: "failed"; error: IpcError };
 
 /** A query tab: the editor on top, results below, history on the side. */
@@ -81,7 +82,7 @@ export function QueryPanel({
     editor.current?.markRunning(range);
     try {
       const result = await api.db.runQuery(connection.id, text, requestId, confirmed ? { confirmed: true } : undefined);
-      setRun({ state: "done", result });
+      setRun({ state: "done", result, text });
       setActiveResult(Math.max(0, result.results.findLastIndex((r) => r.fields.length > 0)));
       remember({ text, at: started, ok: true, durationMs: result.durationMs, summary: summarize(result) });
     } catch (err) {
@@ -130,6 +131,13 @@ export function QueryPanel({
 
   const results = run.state === "done" ? run.result.results : [];
   const current = results[activeResult];
+  // Every row of a capped result can be exported by running the query again, when that's one statement on an engine that streams.
+  const whyNotAll = !engine?.capabilities.streaming
+    ? "This database can't export more rows of a query than the editor shows."
+    : results.length !== 1
+      ? "Only these rows can be exported: run the statement on its own to export all of its rows."
+      : undefined;
+  const streamsAll = whyNotAll === undefined;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -214,7 +222,13 @@ export function QueryPanel({
                 </span>
               </div>
               {current && current.fields.length > 0 ? (
-                <ResultGrid key={`${run.result.durationMs}-${activeResult}`} result={current} onNotice={onNotice} />
+                <ResultGrid
+                  key={`${run.result.durationMs}-${activeResult}`}
+                  result={current}
+                  exportAll={streamsAll ? { kind: "query", connectionId: connection.id, text: run.text } : undefined}
+                  whyNotAll={whyNotAll}
+                  onNotice={onNotice}
+                />
               ) : (
                 <p className="p-4 text-sm text-muted">{current ? statusOf(current) : "The query returned nothing."}</p>
               )}

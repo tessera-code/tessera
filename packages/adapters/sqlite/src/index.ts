@@ -21,16 +21,18 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
   type StatementResult,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { HostClient } from "./client.js";
 import { mapSqliteError, type ErrorContext } from "./errors.js";
 import { connectionFields, parseSettings, type SqliteSettings } from "./options.js";
-import type { QueryResult, SqlValue, Statement, TransactionResult } from "./protocol.js";
+import type { ColumnMeta, FetchResult, QueryResult, SqlValue, Statement, TransactionResult } from "./protocol.js";
 import { assertColumns, changeStatements, ident, inlineSql, insertStatement, keyCondition, orderClause, prepareValue, whereClause } from "./sql.js";
 import { declaredType, resultType, toJsonSafe } from "./values.js";
 
@@ -40,6 +42,8 @@ export { SQLITE_FILE_FILTERS } from "./options.js";
 export const MAX_PAGE_SIZE = 1000;
 /** Rows kept per statement in `runQuery`; the rest are dropped and the result is marked truncated. */
 export const MAX_QUERY_ROWS = 10_000;
+/** Rows per batch from `stream`. */
+const STREAM_BATCH = 1000;
 /** Keys per DELETE statement. */
 const DELETE_BATCH = 500;
 const DIALECT = { sqlite: true };
@@ -49,6 +53,7 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "sql",
   transactions: true,
   schemas: false,
+  streaming: true,
 };
 
 interface TableInfo {
@@ -305,6 +310,47 @@ export class SqliteAdapter implements DatabaseAdapter {
     };
   }
 
+  /**
+   * Reads in a host process of its own, so a long export doesn't hold up
+   * browsing or the query editor. Stopping early ends that process.
+   */
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const ctx = context(state, source.kind === "read" ? "read" : "query");
+    let statement: Statement;
+    let known: Map<string, FieldInfo> | undefined;
+    if (source.kind === "read") {
+      const table = tableName(source.target);
+      const info = await this.tableInfo(state, source.target);
+      assertColumns([...(source.filters ?? []), ...(source.sort ?? [])].map((x) => x.field), info.columns);
+      const params: SqlValue[] = [];
+      // The table's own columns (the rowid only locates rows for editing), in the table's own order unless the grid sorts them.
+      const sql = `SELECT * FROM ${ident(table)}` + whereClause(source.filters, info.fields, params) + (source.sort?.length ? orderClause(source.sort, [], []) : "");
+      statement = { sql, params };
+      known = new Map(info.fields.map((f) => [f.name, f]));
+    } else {
+      statement = { sql: analyzeSql(source.text, DIALECT)[0]?.text ?? source.text };
+    }
+    const client = this.client(state.settings);
+    try {
+      const columns = await client.request<ColumnMeta[]>({ op: "cursor", statement }, signal);
+      const names = uniqueNames(columns.map((c) => c.name));
+      const fields: FieldInfo[] = columns.map((c, i) => known?.get(names[i]!) ?? { name: names[i]!, type: c.type ?? "", nullable: true, isPrimaryKey: false });
+      for (let first = true; ; first = false) {
+        const { rows, done } = await client.request<FetchResult>({ op: "fetch", count: STREAM_BATCH }, signal);
+        // An empty result still says what its columns are.
+        if (rows.length > 0 || first) yield { fields, records: rows.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i] ?? null)]))) };
+        if (done) break;
+      }
+    } catch (err) {
+      throw mapSqliteError(err, ctx);
+    } finally {
+      await client.close();
+    }
+  }
+
   // --- internals ---
 
   private client(settings: SqliteSettings): HostClient {
@@ -431,15 +477,20 @@ export function statementResult(raw: QueryResult, countsRows: boolean): Statemen
   if (raw.columns.length === 0) {
     return { fields: [], records: [], ...(countsRows && raw.changes !== undefined ? { affected: raw.changes } : {}) };
   }
-  const seen = new Map<string, number>();
-  const names = raw.columns.map((c) => {
-    const n = (seen.get(c.name) ?? 0) + 1;
-    seen.set(c.name, n);
-    return n === 1 ? c.name : `${c.name}_${n}`;
-  });
+  const names = uniqueNames(raw.columns.map((c) => c.name));
   return {
     fields: raw.columns.map((c, i) => ({ name: names[i]!, type: resultType(c, raw.rows, i), nullable: true, isPrimaryKey: false })),
     records: raw.rows.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i] ?? null)]))),
     ...(raw.truncated ? { truncated: true } : {}),
   };
+}
+
+/** Column names made unique: repeated ones (`id` from two joined tables) become id, id_2, …. */
+function uniqueNames(names: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return n === 1 ? name : `${name}_${n}`;
+  });
 }

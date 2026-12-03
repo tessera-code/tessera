@@ -1,4 +1,5 @@
-import pg, { type Pool, type PoolClient, type QueryResult } from "pg";
+import pg, { type FieldDef, type Pool, type PoolClient, type QueryResult } from "pg";
+import Cursor from "pg-cursor";
 import {
   CancelledError,
   analyzeSql,
@@ -21,10 +22,12 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
   type StatementResult,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { changeStatements, inlineSql, prepareValue } from "./changes.js";
@@ -37,6 +40,8 @@ import { toJsonSafe, typeParsers } from "./values.js";
 export const MAX_PAGE_SIZE = 1000;
 /** Rows kept per statement in `runQuery`; the rest are dropped and the result is marked truncated. */
 export const MAX_QUERY_ROWS = 10_000;
+/** Rows per batch from `stream`. */
+const STREAM_BATCH = 1000;
 /** Keys per DELETE statement. */
 const DELETE_BATCH = 500;
 
@@ -45,6 +50,7 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "sql",
   transactions: true,
   schemas: true,
+  streaming: true,
 };
 
 type Queryable = Pool | PoolClient | pg.Client;
@@ -316,6 +322,72 @@ export class PostgresAdapter implements DatabaseAdapter {
     }
   }
 
+  /**
+   * Reads through a cursor (the extended protocol's row limit, so no
+   * transaction is needed) on a pooled connection. Stopping early drops
+   * that connection, which stops the statement on the server.
+   */
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const database = source.kind === "read" ? splitTable(source.target)[0] : state.settings.database;
+    const ctx = this.context(state, source.kind === "read" ? "read" : "query", database);
+    let client: PoolClient;
+    try {
+      client = await this.poolFor(state, database).connect();
+    } catch (err) {
+      throw mapPgError(err, ctx);
+    }
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      void cancelBackend(state, client);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let finished = false;
+    try {
+      let sql: string;
+      let values: unknown[] = [];
+      let known: Map<string, FieldInfo> | undefined;
+      if (source.kind === "read") {
+        const [, schema, table] = splitTable(source.target);
+        const info = await tableInfo(client, source.target);
+        assertColumns([...(source.filters ?? []), ...(source.sort ?? [])].map((x) => x.field), info.columns);
+        const params = new Params();
+        // Rows come in the table's own order unless the grid sorts them: sorting a whole table just to export it is slow.
+        sql = `SELECT * FROM ${qualified(schema, table)}` + whereClause(source.filters, params) + (source.sort?.length ? orderClause(source.sort, info.keyFields, "") : "");
+        values = params.values;
+        known = new Map(info.fields.map((f) => [f.name, f]));
+      } else {
+        sql = source.text;
+      }
+      const typeNames = await this.typeNames(state).catch(() => new Map<number, string>());
+      const cursor = client.query(new Cursor<unknown[]>(sql, values, { rowMode: "array" }));
+      let fields: FieldInfo[] | undefined;
+      for (let first = true; ; first = false) {
+        const { rows, result } = await readCursor(cursor, STREAM_BATCH);
+        // Between reads the statement is idle on the server, where pg_cancel_backend can't reach it.
+        if (cancelled) throw new CancelledError();
+        fields ??= resultFields(result.fields, typeNames).map((f) => known?.get(f.name) ?? f);
+        // An empty result still says what its columns are.
+        if (rows.length === 0 && !first) break;
+        const names = fields.map((f) => f.name);
+        yield { fields, records: rows.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i])]))) };
+        if (rows.length < STREAM_BATCH) break;
+      }
+      await cursor.close();
+      finished = true;
+    } catch (err) {
+      if (cancelled) throw new CancelledError();
+      throw mapPgError(err, ctx);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      // A connection left mid-statement can't be reused.
+      client.release(!finished);
+    }
+  }
+
   // --- internals ---
 
   private connected(): State {
@@ -558,23 +630,29 @@ async function inTransaction<T>(q: Queryable, work: () => Promise<T>): Promise<T
   }
 }
 
+/** A result's columns. They can repeat ("id" from two joined tables); all are kept, as id, id_2, …. */
+function resultFields(defs: FieldDef[] | undefined, typeNames: Map<number, string>): FieldInfo[] {
+  const seen = new Map<string, number>();
+  return (defs ?? []).map((f) => {
+    const n = (seen.get(f.name) ?? 0) + 1;
+    seen.set(f.name, n);
+    return { name: n === 1 ? f.name : `${f.name}_${n}`, type: typeNames.get(f.dataTypeID) ?? String(f.dataTypeID), nullable: true, isPrimaryKey: false };
+  });
+}
+
+/** The next rows from `cursor`, with the result's column descriptions. */
+function readCursor(cursor: Cursor<unknown[]>, count: number): Promise<{ rows: unknown[][]; result: QueryResult }> {
+  return new Promise((resolve, reject) => {
+    cursor.read(count, (err, rows, result) => (err ? reject(err) : resolve({ rows, result })));
+  });
+}
+
 function statementResult(result: QueryResult<unknown[]>, typeNames: Map<number, string>): StatementResult {
   if (!result.fields?.length) {
     return { fields: [], records: [], ...(result.rowCount === null ? {} : { affected: result.rowCount }) };
   }
-  // Result columns can repeat ("id" from two joined tables); keep them all as id, id_2, ...
-  const seen = new Map<string, number>();
-  const names = result.fields.map((f) => {
-    const n = (seen.get(f.name) ?? 0) + 1;
-    seen.set(f.name, n);
-    return n === 1 ? f.name : `${f.name}_${n}`;
-  });
-  const fields: FieldInfo[] = result.fields.map((f, i) => ({
-    name: names[i]!,
-    type: typeNames.get(f.dataTypeID) ?? String(f.dataTypeID),
-    nullable: true,
-    isPrimaryKey: false,
-  }));
+  const fields = resultFields(result.fields, typeNames);
+  const names = fields.map((f) => f.name);
   const kept = result.rows.slice(0, MAX_QUERY_ROWS);
   const records = kept.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i])])));
   const out: StatementResult = { fields, records };

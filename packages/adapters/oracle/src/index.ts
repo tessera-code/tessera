@@ -22,10 +22,12 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
   type StatementResult,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { mapOracleError, type ErrorContext } from "./errors.js";
@@ -51,6 +53,8 @@ import { columnType, exactSelect, toJsonSafe, type ColumnType } from "./values.j
 export const MAX_PAGE_SIZE = 1000;
 /** Rows kept per result in `runQuery`; the rest are dropped and the result is marked truncated. */
 export const MAX_QUERY_ROWS = 10_000;
+/** Rows per batch from `stream`. */
+const STREAM_BATCH = 1000;
 /** Keys per DELETE statement. */
 const DELETE_BATCH = 500;
 /** Lines of DBMS_OUTPUT shown after a PL/SQL block. */
@@ -72,6 +76,7 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "sql",
   transactions: true,
   schemas: false,
+  streaming: true,
 };
 
 interface TableInfo extends ColumnsInfo {
@@ -428,6 +433,81 @@ export class OracleAdapter implements DatabaseAdapter {
     }
     if (cancelled) throw new CancelledError();
     return { results, durationMs: Math.round(performance.now() - started) };
+  }
+
+  /**
+   * Reads a result set a batch at a time on a pooled connection. Stopping
+   * early closes the result set, which ends the statement.
+   */
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const ctx = context(state.settings, source.kind === "read" ? "read" : "query");
+    let connection: oracledb.Connection;
+    try {
+      connection = await state.pool.getConnection();
+    } catch (err) {
+      throw mapOracleError(err, ctx);
+    }
+    connection.callTimeout = 60_000;
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      connection.break().catch(() => undefined);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let rs: oracledb.ResultSet<unknown[]> | undefined;
+    try {
+      let text: string;
+      let binds: oracledb.BindParameters = [];
+      let known: TableInfo | undefined;
+      if (source.kind === "read") {
+        const [schema, table] = splitTable(source.target);
+        const info = await tableInfo(connection, source.target);
+        assertColumns([...(source.filters ?? []), ...(source.sort ?? [])].map((x) => x.field), info.columns);
+        const params = new Params();
+        // The table's own columns: ROWID only locates rows for editing. Dates are selected as text, so they come back exactly.
+        const columns = info.fields
+          .filter((f) => f.name !== info.rowid)
+          .map((f) => {
+            const exact = exactSelect(info.types.get(f.name)!.name);
+            return exact ? `${exact.replace("{col}", ident(f.name))} AS ${ident(f.name)}` : ident(f.name);
+          })
+          .join(", ");
+        // Rows come in the table's own order unless the grid sorts them: sorting a whole table just to export it is slow.
+        text = `SELECT ${columns} FROM ${qualified(schema, table)}` + whereClause(source.filters, info, params) + (source.sort?.length ? orderClause(source.sort, [], info) : "");
+        binds = params.binds;
+        known = info;
+      } else {
+        // As the query editor runs it: without the statement's closing semicolon.
+        text = this.analyzeQuery(source.text)[0]?.text ?? source.text;
+      }
+      const result = await connection.execute<unknown[]>(text, binds, { resultSet: true, outFormat: oracledb.OUT_FORMAT_ARRAY, fetchTypeHandler });
+      rs = result.resultSet;
+      if (!rs) throw new TesseraError("invalid-input", "This statement doesn't return rows, so there is nothing to export.");
+      const meta = rs.metaData;
+      const names = uniqueNames(meta.map((m) => m.name));
+      const types = meta.map((m, i) => known?.types.get(names[i]!)?.name ?? m.dbTypeName ?? "");
+      const fields: FieldInfo[] = meta.map(
+        (m, i) => known?.fields.find((f) => f.name === names[i]) ?? { name: names[i]!, type: m.dbTypeName ?? "", nullable: m.nullable ?? true, isPrimaryKey: false },
+      );
+      for (let first = true; ; first = false) {
+        const rows = await rs.getRows(STREAM_BATCH);
+        if (cancelled) throw new CancelledError();
+        // An empty result still says what its columns are.
+        if (rows.length === 0 && !first) break;
+        yield { fields, records: rows.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i], types[i])]))) };
+        if (rows.length < STREAM_BATCH) break;
+      }
+    } catch (err) {
+      if (cancelled) throw new CancelledError();
+      throw mapOracleError(err, ctx);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      await rs?.close().catch(() => undefined);
+      await connection.close().catch(() => undefined);
+    }
   }
 
   // --- internals ---

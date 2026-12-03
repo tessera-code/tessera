@@ -8,8 +8,10 @@ import type {
   ObjectRef,
   Page,
   ReadOptions,
+  RecordBatch,
   RecordKey,
   ResultSet,
+  StreamSource,
   WriteResult,
 } from "./data.js";
 import type { KeyEntry, KeyInput } from "./key-value.js";
@@ -24,6 +26,8 @@ export interface AdapterCapabilities {
   documentEditing?: boolean;
   /** Whole keys of any type can be read and written by name (getKey, putKey): key-value stores. */
   keyEditing?: boolean;
+  /** Every record of a table or query can be read in batches, for export (stream). */
+  streaming?: boolean;
 }
 
 /** A TCP address. */
@@ -81,6 +85,22 @@ export interface DatabaseAdapter {
 
   /** Runs text in the engine's own query language (SQL, a Mongo shell command, a Redis command, …). */
   runQuery(text: string, operation?: OperationOptions): Promise<ResultSet>;
+
+  /**
+   * For export: every record of `source`, in order, in batches of about a
+   * thousand. Unlike `read` and `runQuery` there is no page or row cap, and
+   * memory use stays flat however many records there are. Values are
+   * converted as `read` converts them. A result with no records still
+   * yields one empty batch, so its fields are known.
+   *
+   * A query source is one statement that reads data (the session manager
+   * checks), run on a pooled connection, not the query editor's. Breaking off
+   * the iteration, or aborting `signal`, stops the statement and frees its
+   * connection. Present exactly when `capabilities.streaming` is true;
+   * without it, tables are exported page by page through `read`, and query
+   * results only as far as `runQuery` returned them.
+   */
+  stream?(source: StreamSource, operation?: OperationOptions): AsyncIterable<RecordBatch>;
 
   /**
    * Applies all changes in one transaction: either all of them happen or none

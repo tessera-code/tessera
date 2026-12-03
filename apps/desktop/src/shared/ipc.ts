@@ -7,6 +7,8 @@ import type {
   DataRecord,
   EngineId,
   ErrorCode,
+  FieldInfo,
+  Filter,
   HostKeyInfo,
   KeyEntry,
   KeyInput,
@@ -113,6 +115,22 @@ export interface TesseraApi {
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
   };
+  exports: {
+    /**
+     * Asks where to save (suggesting `request.fileName`), then writes
+     * `request.source` there as CSV, streaming it from the database so even
+     * millions of rows use little memory. Progress arrives as
+     * `onExportProgress` events with `request.requestId`. Resolves to null
+     * when the user closes the save dialog. Until it finishes, the file is
+     * written next to its destination under a temporary name, so a cancelled
+     * or failed export never leaves a partial file in its place.
+     */
+    csv(request: CsvExportRequest): Promise<CsvExportResult | null>;
+    /** Stops a running export; `csv` then fails with code `cancelled`. */
+    cancel(requestId: string): Promise<void>;
+    /** Shows a file `csv` wrote, in the system's file manager. */
+    reveal(path: string): Promise<void>;
+  };
   ssh: {
     /**
      * Trusts an SSH server's host key from a `host-key-unknown` or
@@ -152,6 +170,8 @@ export interface TesseraEvents {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
   /** "Check for Updates…" in the app menu: show the update status. */
   onShowUpdates(listener: () => void): () => void;
+  /** A running `exports.csv`, about four times a second. */
+  onExportProgress(listener: (progress: ExportProgress) => void): () => void;
 }
 
 export interface AppInfo {
@@ -284,6 +304,57 @@ export interface IpcError {
 
 export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: IpcError };
 
+/** How CSV files are written. */
+export interface CsvOptions {
+  delimiter: "," | ";" | "	" | "|";
+  /** A first line with the column names. */
+  header: boolean;
+  /** "utf8-bom" helps Excel recognise UTF-8; "latin1" writes characters it can't hold as "?". */
+  encoding: "utf8" | "utf8-bom" | "utf16le" | "latin1";
+  /** What NULL is written as. A value that reads the same is quoted, to tell the two apart. */
+  nullText: string;
+}
+
+/** What to export. */
+export type ExportSource =
+  /** A table, view or collection, with the grid's filters and sort. */
+  | { kind: "table"; connectionId: string; target: ObjectRef; filters?: Filter[]; sort?: { field: string; direction: "asc" | "desc" }[] }
+  /**
+   * Runs a query again and exports all its rows, beyond the query editor's
+   * cap. Only for one statement that reads data, on engines whose
+   * capabilities include `streaming`.
+   */
+  | { kind: "query"; connectionId: string; text: string }
+  /** Rows the UI already has, such as a query result as shown. */
+  | { kind: "rows"; fields: FieldInfo[]; records: DataRecord[] };
+
+export interface CsvExportRequest {
+  /** A fresh UUID: it names the export in progress events and for `cancel`. */
+  requestId: string;
+  source: ExportSource;
+  options: CsvOptions;
+  /** Suggested in the save dialog, e.g. "orders.csv". */
+  fileName: string;
+}
+
+export interface CsvExportResult {
+  path: string;
+  rows: number;
+  bytes: number;
+  durationMs: number;
+  /**
+   * Fields that first appeared after the header was written (documents
+   * whose fields vary), so they aren't in the file.
+   */
+  skippedFields: string[];
+}
+
+export interface ExportProgress {
+  requestId: string;
+  rows: number;
+  bytes: number;
+}
+
 export interface FilePickerOptions {
   title?: string;
   /** File types to offer, e.g. `{ name: "SQLite databases", extensions: ["db"] }`; `*` matches any. */
@@ -343,5 +414,9 @@ export const IpcChannel = {
   dbGetKey: "db:get-key",
   dbPutKey: "db:put-key",
   dbCancel: "db:cancel",
+  exportsCsv: "exports:csv",
+  exportsCancel: "exports:cancel",
+  exportsReveal: "exports:reveal",
+  eventExportProgress: "event:export-progress",
   sshTrustHostKey: "ssh:trust-host-key",
 } as const;

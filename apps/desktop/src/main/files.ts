@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
-import { BrowserWindow, dialog, type FileFilter } from "electron";
+import { join } from "node:path";
+import { app, BrowserWindow, dialog, type FileFilter } from "electron";
 import { TesseraError } from "@tessera/core";
 import type { CreatedFile, FilePickerOptions } from "../shared/ipc";
 
@@ -39,4 +40,21 @@ export async function createFile(options: FilePickerOptions): Promise<CreatedFil
     if ((err as NodeJS.ErrnoException).code === "EEXIST") return { path: result.filePath, existed: true };
     throw new TesseraError("permission-denied", `Couldn't create ${result.filePath}.`, { detail: (err as Error).message, cause: err });
   }
+}
+
+/** Asks where to save an export, suggesting `fileName` in the Documents folder. Null when the user cancels. */
+export async function chooseExportDestination(fileName: string): Promise<string | null> {
+  const parent = BrowserWindow.getFocusedWindow();
+  const dialogOptions = {
+    title: "Export as CSV",
+    buttonLabel: "Export",
+    defaultPath: join(app.getPath("documents"), fileName),
+    filters: [
+      { name: "CSV files", extensions: ["csv"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+    properties: ["createDirectory" as const, "showOverwriteConfirmation" as const],
+  };
+  const result = parent ? await dialog.showSaveDialog(parent, dialogOptions) : await dialog.showSaveDialog(dialogOptions);
+  return result.canceled || !result.filePath ? null : result.filePath;
 }

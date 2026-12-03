@@ -10,7 +10,9 @@ import {
   changeSetSchema,
   connectionIdSchema,
   connectionTestInputSchema,
+  csvExportRequestSchema,
   dataRecordSchema,
+  exportedPathSchema,
   filePickerOptionsSchema,
   hostKeyInfoSchema,
   keyInputSchema,
@@ -25,6 +27,7 @@ import {
   requestIdSchema,
   runQueryOptionsSchema,
 } from "./ipc-schemas";
+import type { ExportService } from "./export/export-service";
 import type { SessionManager } from "./sessions/session-manager";
 import type { KnownHosts } from "./storage/known-hosts";
 import type { UpdateService } from "./updater";
@@ -50,9 +53,10 @@ export interface IpcDependencies {
   registry: AdapterRegistry;
   updates: UpdateService;
   knownHosts: KnownHosts;
+  exports: ExportService;
 }
 
-export function registerIpc({ connections, sessions, registry, updates, knownHosts }: IpcDependencies): void {
+export function registerIpc({ connections, sessions, registry, updates, knownHosts, exports }: IpcDependencies): void {
   const id = connectionIdSchema;
   const unchecked = z.unknown();
 
@@ -151,6 +155,11 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
     sessions.putKey(connectionId, target, key, entry),
   );
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
+
+  // CSV export (see ExportService).
+  handle(IpcChannel.exportsCsv, [csvExportRequestSchema], (request) => exports.csv(request));
+  handle(IpcChannel.exportsCancel, [requestIdSchema], (requestId) => exports.cancel(requestId));
+  handle(IpcChannel.exportsReveal, [exportedPathSchema], (path) => exports.reveal(path));
 
   // SSH: trusting a host key the user checked (see KnownHosts).
   handle(IpcChannel.sshTrustHostKey, [hostKeyInfoSchema], (key) => knownHosts.trust(key));
