@@ -8,7 +8,9 @@ import {
   toPatch,
   toTestInput,
   unsavedPassword,
+  unsavedSshPassword,
   validate,
+  changesConnection,
   type FormState,
 } from "./form-model";
 
@@ -17,6 +19,7 @@ const engine: EngineInfo = {
   displayName: "PostgreSQL",
   capabilities: { model: "relational", queryLanguage: "sql", transactions: true, schemas: true },
   usesPassword: true,
+  supportsSsh: true,
   connectionFields: [
     { key: "host", kind: "text", label: "Host", required: true },
     { key: "port", kind: "number", label: "Port", min: 1, max: 65535 },
@@ -41,6 +44,7 @@ const saved: ConnectionSummary = {
   readOnly: true,
   color: "#e5484d",
   hasPassword: true,
+  hasSshPassword: false,
 };
 
 const fresh = (patch: Partial<FormState> = {}): FormState => ({
@@ -59,6 +63,7 @@ describe("connection form", () => {
       savePassword: true,
       readOnly: false,
       color: null,
+      ssh: { enabled: false, values: { host: "", port: "", username: "", auth: "key", keyPath: "" }, password: "", savePassword: true },
     });
     expect(initialForm({ engine, existing: saved, canSavePasswords: true })).toMatchObject({
       name: "Prod",
@@ -123,6 +128,7 @@ describe("file connections", () => {
     displayName: "SQLite",
     capabilities: { model: "relational", queryLanguage: "sql", transactions: true, schemas: false },
     usesPassword: false,
+    supportsSsh: false,
     connectionFields: [{ key: "path", kind: "file", label: "Database file", required: true, allowCreate: true }],
   };
 
@@ -151,6 +157,7 @@ describe("connection strings", () => {
     displayName: "MongoDB",
     capabilities: { model: "document", queryLanguage: "mongo", transactions: false, schemas: false },
     usesPassword: true,
+    supportsSsh: true,
     connectionFields: [
       { key: "url", kind: "text", label: "Connection string", rejectsPassword: true },
       { key: "host", kind: "text", label: "Host" },
@@ -166,5 +173,68 @@ describe("connection strings", () => {
     expect(connectionSubtitle({ options: { url: "mongodb+srv://app@cluster.example.net/shop", host: "ignored" } }, mongo)).toBe(
       "mongodb+srv://app@cluster.example.net/shop",
     );
+  });
+});
+
+describe("SSH tunnels", () => {
+  const withSsh = (ssh: Partial<FormState["ssh"]>, values: Record<string, string> = {}): FormState => {
+    const form = fresh({ values: { host: "db.internal", port: "", verbose: false, sslMode: "" } });
+    return { ...form, ssh: { ...form.ssh, enabled: true, ...ssh, values: { ...form.ssh.values, host: "bastion", username: "deploy", keyPath: "/k/id", ...values } } };
+  };
+
+  it("checks the SSH fields only when the tunnel is on", () => {
+    expect(validate(withSsh({ enabled: false }, { host: "" }), engine)).toEqual({});
+    expect(validate(withSsh({}, { host: "", username: "", port: "0", keyPath: "" }), engine)).toEqual({
+      "ssh.host": "SSH host is required.",
+      "ssh.port": "Port must be a whole number from 1 to 65535.",
+      "ssh.username": "SSH user is required.",
+      "ssh.keyPath": "Private key is required.",
+    });
+    // A password login has no key file.
+    expect(validate(withSsh({}, { auth: "password", keyPath: "" }), engine)).toEqual({});
+  });
+
+  it("saves the tunnel and its passphrase, defaulting to port 22", () => {
+    expect(toInput(withSsh({ password: "phrase" }), engine)).toMatchObject({
+      ssh: { host: "bastion", port: 22, username: "deploy", privateKeyPath: "/k/id" },
+      sshPassword: "phrase",
+    });
+    const password = toInput(withSsh({ password: "pw", savePassword: false }, { auth: "password", port: "2222" }), engine);
+    expect(password.ssh).toEqual({ host: "bastion", port: 2222, username: "deploy" });
+    expect(password).not.toHaveProperty("sshPassword");
+    expect(unsavedSshPassword(withSsh({ password: "pw", savePassword: false }), engine)).toBe("pw");
+    expect(toInput(withSsh({ password: "pw" }), { ...engine, supportsSsh: false })).not.toHaveProperty("ssh");
+  });
+
+  it("keeps, replaces or forgets the saved SSH password when editing", () => {
+    const existing: ConnectionSummary = { ...saved, ssh: { host: "bastion", port: 22, username: "deploy", privateKeyPath: "/k/id" }, hasSshPassword: true };
+    const edit = (ssh: Partial<FormState["ssh"]>, values: Record<string, string> = {}) => {
+      const form = initialForm({ engine, existing, canSavePasswords: true });
+      return toPatch({ ...form, ssh: { ...form.ssh, ...ssh, values: { ...form.ssh.values, ...values } } }, engine, existing);
+    };
+    expect(initialForm({ engine, existing, canSavePasswords: true }).ssh).toMatchObject({ enabled: true, savePassword: true, values: { auth: "key", port: "" } });
+    const unchanged = edit({});
+    expect(unchanged.ssh).toEqual(existing.ssh);
+    expect(unchanged).not.toHaveProperty("sshPassword");
+    expect(changesConnection(existing, unchanged)).toBe(false);
+    expect(edit({ password: "new" }).sshPassword).toBe("new");
+    expect(edit({ savePassword: false }).sshPassword).toBeNull();
+    // A saved passphrase isn't a password: switching the login method forgets it.
+    expect(edit({}, { auth: "password" })).toMatchObject({ ssh: { host: "bastion", port: 22, username: "deploy" }, sshPassword: null });
+    const off = edit({ enabled: false });
+    expect(off.ssh).toBeNull();
+    expect(changesConnection(existing, off)).toBe(true);
+  });
+
+  it("tests with the typed SSH password, else the saved one", () => {
+    const existing: ConnectionSummary = { ...saved, hasPassword: false, ssh: { host: "bastion", port: 22, username: "deploy", privateKeyPath: "/k/id" }, hasSshPassword: true };
+    const form = initialForm({ engine, existing, canSavePasswords: true });
+    expect(toTestInput(form, engine, existing)).toMatchObject({ connectionId: existing.id, ssh: existing.ssh });
+    expect(toTestInput({ ...form, ssh: { ...form.ssh, password: "typed" } }, engine, existing)).toMatchObject({ sshPassword: "typed" });
+    expect(toTestInput({ ...form, ssh: { ...form.ssh, password: "typed" } }, engine, existing)).not.toHaveProperty("connectionId");
+  });
+
+  it("shows the SSH server in the subtitle", () => {
+    expect(connectionSubtitle({ options: { host: "db.internal", port: 5432 }, ssh: { host: "bastion", port: 22, username: "u" } })).toBe("db.internal:5432 · via bastion");
   });
 });

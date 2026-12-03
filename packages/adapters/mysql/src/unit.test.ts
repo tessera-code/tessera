@@ -30,6 +30,24 @@ describe("settings", () => {
     expect(connectionConfig(parseSettings(config({ host: "localhost" })), undefined).ssl).toBeUndefined();
   });
 
+  it("opens its socket to an SSH tunnel's local port, keeping the server's name for TLS", async () => {
+    const { createServer } = await import("node:net");
+    const server = createServer((s) => s.end());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as import("node:net").AddressInfo).port;
+    try {
+      const c = connectionConfig({ ...parseSettings(config({ host: "db.example.com" })), via: { host: "127.0.0.1", port } }, "pw");
+      expect(c).toMatchObject({ host: "db.example.com", port: 3306 });
+      const socket = (c.stream as () => import("node:net").Socket)();
+      await new Promise((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+      expect(socket.remotePort).toBe(port);
+      socket.destroy();
+      expect(connectionConfig(parseSettings(config({ host: "h" })), "pw").stream).toBeUndefined();
+    } finally {
+      server.close();
+    }
+  });
+
   it("fetches MySQL 8's sign-in key without TLS only for this computer", () => {
     expect(connectionConfig(parseSettings(config({ host: "localhost" })), "pw").allowPublicKeyRetrieval).toBe(true);
     expect(connectionConfig(parseSettings(config({ host: "db.example.com", sslMode: "disable" })), "pw").allowPublicKeyRetrieval).toBeUndefined();

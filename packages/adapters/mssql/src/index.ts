@@ -12,6 +12,7 @@ import {
   type ChangeSet,
   type ChangeSetResult,
   type ConnectionConfig,
+  type ConnectOptions,
   type DatabaseAdapter,
   type DataRecord,
   type FieldInfo,
@@ -29,7 +30,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { mapMssqlError, type ErrorContext } from "./errors.js";
-import { connectionFields, describeServer, parseSettings, poolConfig, type MssqlSettings } from "./options.js";
+import { connectionFields, describeServer, parseSettings, poolConfig, tunnelTarget, type MssqlSettings } from "./options.js";
 import { assertColumns, changeStatements, ident, inlineSql, insertStatement, keyCondition, orderClause, Params, prepareValue, qualified, whereClause } from "./sql.js";
 import { columnType, exactSelect, toJsonSafe, type ColumnType } from "./values.js";
 
@@ -81,8 +82,8 @@ export class MssqlAdapter implements DatabaseAdapter {
   readonly capabilities = capabilities;
   private state: State | undefined;
 
-  async connect(config: ConnectionConfig, secret?: string): Promise<void> {
-    const settings = parseSettings(config);
+  async connect(config: ConnectionConfig, secret?: string, options?: ConnectOptions): Promise<void> {
+    const settings = { ...parseSettings(config), ...(options?.via ? { via: options.via } : {}) };
     const pool = new sql.ConnectionPool(poolConfig(settings, secret, { max: 4, requestTimeout: 60_000 }));
     pool.on("error", () => undefined); // reported by the request that hits it
     try {
@@ -461,6 +462,7 @@ const factory: AdapterFactory = {
   capabilities,
   connectionFields,
   usesPassword: true,
+  tunnelTarget,
   create: () => new MssqlAdapter(),
 };
 export default factory;

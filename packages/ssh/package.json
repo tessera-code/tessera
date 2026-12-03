@@ -1,0 +1,23 @@
+{
+  "name": "@tessera/ssh",
+  "version": "0.0.0",
+  "private": true,
+  "description": "SSH tunnels for Tessera: forwards a local port to a database behind a bastion host, using ssh2.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/core": "workspace:*",
+    "ssh2": "1.17.0"
+  },
+  "devDependencies": {
+    "@types/ssh2": "1.15.6"
+  }
+}

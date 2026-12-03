@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@tessera/core";
+import type { ErrorCode, HostKeyInfo } from "@tessera/core";
 import type { IpcResult, TesseraApi, TesseraBridge } from "./ipc";
 
 /** A failed call, as the renderer sees it. `code` says what went wrong; `message` is for the user. */
@@ -7,6 +7,7 @@ export class ApiError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly detail?: string,
+    readonly hostKey?: HostKeyInfo,
   ) {
     super(message);
     this.name = "ApiError";
@@ -15,7 +16,7 @@ export class ApiError extends Error {
 
 export function unwrapResult<T>(result: IpcResult<T>): T {
   if (result.ok) return result.value;
-  throw new ApiError(result.error.code, result.error.message, result.error.detail);
+  throw new ApiError(result.error.code, result.error.message, result.error.detail, result.error.hostKey);
 }
 
 /**

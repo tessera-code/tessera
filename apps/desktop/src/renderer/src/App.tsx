@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AppInfo, ConnectionSummary, EngineInfo } from "../../shared/ipc";
+import type { AppInfo, ConnectionSummary, EngineInfo, IpcError } from "../../shared/ipc";
+import type { HostKeyInfo } from "@tessera/core";
 import { api, ApiError, events } from "./api";
 import { Button, Dialog, Menu, Spinner, type MenuItem } from "./components/ui";
 import { ConnectionForm } from "./connections/ConnectionForm";
 import { ConnectionView } from "./connections/ConnectionView";
-import { DeleteDialog, PasswordDialog } from "./connections/dialogs";
-import { changesConnection, toInput, toPatch, unsavedPassword, type FormState } from "./connections/form-model";
+import { DeleteDialog, HostKeyDialog, isHostKeyError, PasswordDialog } from "./connections/dialogs";
+import { changesConnection, toInput, toPatch, unsavedPassword, unsavedSshPassword, type FormState } from "./connections/form-model";
 import { Sidebar } from "./connections/Sidebar";
 import { toIpcError, useConnections } from "./connections/useConnections";
 import { SettingsDialog, UpdateFooter, useUpdates } from "./settings/Updates";
+
+/** Passwords typed while connecting, used instead of saved ones (or because none is saved). */
+type Secrets = { password?: string | undefined; sshPassword?: string | undefined };
 
 type View = { kind: "welcome" } | { kind: "new" } | { kind: "edit"; id: string } | { kind: "connection"; id: string };
 
@@ -24,7 +28,8 @@ export function App() {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ConnectionSummary | null>(null);
-  const [askingPassword, setAskingPassword] = useState<ConnectionSummary | null>(null);
+  const [asking, setAsking] = useState<{ kind: "database" | "ssh"; connection: ConnectionSummary; secrets: Secrets } | null>(null);
+  const [checkingHostKey, setCheckingHostKey] = useState<{ connection: ConnectionSummary; error: IpcError & { hostKey: HostKeyInfo }; secrets: Secrets } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const all = list?.connections ?? [];
@@ -45,22 +50,44 @@ export function App() {
   const report = useCallback((err: unknown) => setToast(toIpcError(err).message), []);
 
   /**
+   * Asks the user for what connecting `c` needs next, when `err` is
+   * something they can supply: trusting the SSH server's key, or a password
+   * that isn't saved. False when it isn't.
+   */
+  const askFor = (c: ConnectionSummary, err: unknown, secrets: Secrets): boolean => {
+    if (!(err instanceof ApiError)) return false;
+    const error = toIpcError(err);
+    if (isHostKeyError(error)) {
+      setAsking(null);
+      setCheckingHostKey({ connection: c, error, secrets });
+      return true;
+    }
+    // A key without a saved passphrase only needs one when loading it says so.
+    const sshNeedsSecret = c.ssh !== undefined && (c.ssh.privateKeyPath === undefined || /passphrase/i.test(error.message));
+    if (error.code === "ssh-auth-failed" && sshNeedsSecret && !c.hasSshPassword && secrets.sshPassword === undefined) {
+      setAsking({ kind: "ssh", connection: c, secrets });
+      return true;
+    }
+    if (error.code === "auth-failed" && engineById.get(c.engine)?.usesPassword && !c.hasPassword && secrets.password === undefined) {
+      setAsking({ kind: "database", connection: c, secrets });
+      return true;
+    }
+    return false;
+  };
+
+  /**
    * Connects. A connection without a saved password is first tried without
    * one (servers may not need it); if the server wants one, the user is asked.
    */
-  const connect = async (target: string | ConnectionSummary, password?: string) => {
+  const connect = async (target: string | ConnectionSummary, secrets: Secrets = {}) => {
     const c = typeof target === "string" ? find(target) : target;
     if (!c) return;
     const id = c.id;
     setView({ kind: "connection", id });
     try {
-      await connections.open(id, password);
+      await connections.open(id, secrets.password, secrets.sshPassword);
     } catch (err) {
-      const engine = engineById.get(c.engine);
-      if (err instanceof ApiError && err.code === "auth-failed" && engine?.usesPassword && !c.hasPassword && password === undefined) {
-        connections.setStatus(id, { state: "closed" });
-        setAskingPassword(c);
-      }
+      if (askFor(c, err, secrets)) connections.setStatus(id, { state: "closed" });
     }
   };
 
@@ -113,7 +140,7 @@ export function App() {
     }
     const saved = existing && patch ? await connections.update(existing.id, patch) : await connections.create(toInput(form, engine));
     setView({ kind: "connection", id: saved.id });
-    if (andConnect) void connect(saved, unsavedPassword(form, engine));
+    if (andConnect) void connect(saved, { password: unsavedPassword(form, engine), sshPassword: unsavedSshPassword(form, engine) });
   };
 
   const rename = async (id: string, name: string) => {
@@ -232,26 +259,44 @@ export function App() {
           }}
         />
       )}
-      {askingPassword && (
+      {asking && (
         <PasswordDialog
-          connection={askingPassword}
+          // A new dialog (and an empty field) when the database password is asked for after the SSH one.
+          key={asking.kind}
+          connection={asking.connection}
+          label={asking.kind === "database" ? "Password" : asking.connection.ssh?.privateKeyPath ? "SSH key passphrase" : "SSH password"}
           canSavePasswords={list.canSavePasswords}
-          onClose={() => setAskingPassword(null)}
-          onSubmit={async (password, save) => {
-            const id = askingPassword.id;
-            if (save) {
-              await connections.update(id, { password });
-              try {
-                await connections.open(id);
-              } catch (err) {
+          onClose={() => setAsking(null)}
+          onSubmit={async (value, save) => {
+            const { connection: c, kind, secrets } = asking;
+            const field = kind === "ssh" ? "sshPassword" : "password";
+            const typed = { ...secrets, [field]: value };
+            if (save) await connections.update(c.id, { [field]: value });
+            try {
+              await connections.open(c.id, typed.password, typed.sshPassword);
+            } catch (err) {
+              if (err instanceof ApiError && err.code === (kind === "ssh" ? "ssh-auth-failed" : "auth-failed")) {
                 // Don't keep a password that didn't work.
-                await connections.update(id, { password: null }).catch(() => undefined);
+                if (save) await connections.update(c.id, { [field]: null }).catch(() => undefined);
                 throw err;
               }
-            } else {
-              await connections.open(id, password);
+              // It worked, but something else is needed (e.g. the database password after the SSH one).
+              if (askFor(c, err, typed)) return;
+              throw err;
             }
-            setAskingPassword(null);
+            setAsking(null);
+          }}
+        />
+      )}
+      {checkingHostKey && (
+        <HostKeyDialog
+          error={checkingHostKey.error}
+          onClose={() => setCheckingHostKey(null)}
+          onTrust={async () => {
+            const { connection, error, secrets } = checkingHostKey;
+            await api.ssh.trustHostKey(error.hostKey);
+            setCheckingHostKey(null);
+            void connect(connection, secrets);
           }}
         />
       )}

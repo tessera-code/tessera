@@ -41,6 +41,19 @@ describe("settings", () => {
     expect(poolConfig({ ...base, sslMode: "verify-full" }, "pw", "db").ssl).toEqual({ rejectUnauthorized: true });
   });
 
+  it("connects to an SSH tunnel's local port, checking TLS against the server's own name", () => {
+    const base = { ...parseSettings(config({ host: "db.example.com", port: 6543 })), via: { host: "127.0.0.1", port: 40001 } };
+    expect(poolConfig({ ...base, sslMode: "disable" }, "pw", "db")).toMatchObject({ host: "127.0.0.1", port: 40001, ssl: false });
+    const ssl = poolConfig({ ...base, sslMode: "verify-full" }, "pw", "db").ssl as import("node:tls").ConnectionOptions;
+    expect(ssl).toMatchObject({ rejectUnauthorized: true, servername: "db.example.com" });
+    const cert = (name: string) => ({ subject: { CN: name }, subjectaltname: `DNS:${name}` }) as unknown as import("node:tls").PeerCertificate;
+    expect(ssl.checkServerIdentity!("127.0.0.1", cert("db.example.com"))).toBeUndefined();
+    expect(ssl.checkServerIdentity!("127.0.0.1", cert("127.0.0.1"))).toBeInstanceOf(Error);
+    // No SNI for an IP address.
+    const ip = { ...parseSettings(config({ host: "10.0.0.5" })), via: { host: "127.0.0.1", port: 1 } };
+    expect(poolConfig(ip, "pw", "db").ssl).not.toHaveProperty("servername");
+  });
+
   it("starts read-only sessions for read-only connections", () => {
     const base = parseSettings(config({ host: "h" }));
     expect(poolConfig(base, "pw", "db").options).toBeUndefined();

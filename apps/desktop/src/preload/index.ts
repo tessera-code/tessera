@@ -27,7 +27,7 @@ const api: TesseraBridge = {
   db: {
     engines: () => ipcRenderer.invoke(IpcChannel.dbEngines),
     testConnection: (input) => ipcRenderer.invoke(IpcChannel.dbTestConnection, input),
-    open: (connectionId, password) => ipcRenderer.invoke(IpcChannel.dbOpen, connectionId, password),
+    open: (connectionId, password, sshPassword) => ipcRenderer.invoke(IpcChannel.dbOpen, connectionId, password, sshPassword),
     close: (connectionId) => ipcRenderer.invoke(IpcChannel.dbClose, connectionId),
     ping: (connectionId) => ipcRenderer.invoke(IpcChannel.dbPing, connectionId),
     listNamespaces: (connectionId, parent) => ipcRenderer.invoke(IpcChannel.dbListNamespaces, connectionId, parent),
@@ -48,6 +48,9 @@ const api: TesseraBridge = {
     getKey: (connectionId, target, key) => ipcRenderer.invoke(IpcChannel.dbGetKey, connectionId, target, key),
     putKey: (connectionId, target, key, entry) => ipcRenderer.invoke(IpcChannel.dbPutKey, connectionId, target, key, entry),
     cancel: (requestId) => ipcRenderer.invoke(IpcChannel.dbCancel, requestId),
+  },
+  ssh: {
+    trustHostKey: (key) => ipcRenderer.invoke(IpcChannel.sshTrustHostKey, key),
   },
 };
 

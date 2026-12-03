@@ -39,7 +39,15 @@ function sqliteHost(): Plugin {
 
 export default defineConfig({
   main: {
-    build: bundleWorkspace,
+    build: {
+      ...bundleWorkspace,
+      rollupOptions: {
+        // ssh2 (SSH tunnels) tries optional native speed-ups and falls back to plain
+        // JavaScript when they can't load. They're never built (see pnpm-workspace.yaml),
+        // so they stay out of the bundle and the fallback is used.
+        external: ["cpu-features", /\.node$/],
+      },
+    },
     plugins: [sqliteHost()],
   },
   preload: {

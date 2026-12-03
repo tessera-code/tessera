@@ -1,5 +1,7 @@
+import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import type { MongoClientOptions } from "mongodb";
-import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField, type Endpoint } from "@tessera/core";
 
 export type SslMode = "disable" | "require" | "verify-full";
 
@@ -16,6 +18,8 @@ export interface MongoSettings {
   sslMode?: SslMode;
   directConnection: boolean;
   readOnly: boolean;
+  /** Connect here instead: the local end of an SSH tunnel to `tunnelTarget`. */
+  via?: Endpoint;
 }
 
 const SSL_MODES: readonly SslMode[] = ["disable", "require", "verify-full"];
@@ -118,8 +122,38 @@ export function clientConfig(s: MongoSettings, secret: string | undefined): { ur
   else if (mode === "require") Object.assign(options, { tls: true, tlsAllowInvalidCertificates: true, tlsAllowInvalidHostnames: true });
   else if (mode === "verify-full") options.tls = true;
 
+  if (s.via) {
+    // One server through the tunnel: discovering a replica set would return its members' own
+    // addresses, which aren't reachable from here. TLS still checks the server's own name.
+    const server = serverOf(s);
+    Object.assign(options, { directConnection: true, ...(isIP(server.host) ? {} : { servername: server.host }) });
+    options.checkServerIdentity = (_name, cert) => checkServerIdentity(server.host, cert);
+    const local = `${s.via.host}:${s.via.port}`;
+    return { url: s.url ? s.url.replace(AUTHORITY, (_all, scheme: string, user = "") => `${scheme}${user}${local}`) : `mongodb://${local}/`, options };
+  }
   if (s.url) return { url: s.url, options };
   if (s.directConnection) options.directConnection = true;
   const host = s.host.includes(":") ? `[${s.host}]` : s.host;
   return { url: `mongodb://${host}:${s.port}/`, options };
+}
+
+/** A connection string's scheme, user and host list. */
+const AUTHORITY = /^(mongodb(?:\+srv)?:\/\/)([^@/?]*@)?([^/?]*)/i;
+
+/**
+ * The one server an SSH tunnel forwards to: the host fields, or the only
+ * host in the connection string. A tunnel reaches one address, so not a
+ * mongodb+srv:// string or several hosts.
+ */
+export function serverOf(s: MongoSettings): Endpoint {
+  if (!s.url) return { host: s.host, port: s.port };
+  const m = AUTHORITY.exec(s.url);
+  if (/^mongodb\+srv:/i.test(s.url)) {
+    throw new TesseraError("invalid-input", "A mongodb+srv:// connection string can't go through an SSH tunnel. Use the address of one server (mongodb://host:port) instead.");
+  }
+  const hosts = (m?.[3] ?? "").split(",").filter(Boolean);
+  if (hosts.length !== 1) throw new TesseraError("invalid-input", "Only one server can be reached through an SSH tunnel. Leave just one host in the connection string.");
+  const one = /^\[([^\]]+)\](?::(\d+))?$/.exec(hosts[0]!) ?? /^([^:]+)(?::(\d+))?$/.exec(hosts[0]!);
+  if (!one) throw new TesseraError("invalid-input", `"${hosts[0]}" isn't a host and port.`);
+  return { host: decodeURIComponent(one[1]!), port: one[2] ? Number(one[2]) : 27017 };
 }

@@ -39,6 +39,16 @@ describe("settings", () => {
     expect(options.tls).toEqual({ rejectUnauthorized: false });
     expect(clientOptions(parseSettings(config({ host: "cache.example.com", sslMode: "verify-full" })), undefined).tls).toEqual({ servername: "cache.example.com" });
   });
+
+  it("connects to an SSH tunnel's local port, checking TLS against the server's own name", () => {
+    const settings = { ...parseSettings(config({ url: "rediss://cache.example.com:6380/2" })), via: { host: "127.0.0.1", port: 40005 } };
+    const options = clientOptions(settings, undefined);
+    expect(options).toMatchObject({ host: "127.0.0.1", port: 40005, db: 2, tls: { servername: "cache.example.com" } });
+    const cert = (name: string) => ({ subject: { CN: name }, subjectaltname: `DNS:${name}` }) as unknown as import("node:tls").PeerCertificate;
+    expect((options.tls as import("node:tls").ConnectionOptions).checkServerIdentity!("127.0.0.1", cert("cache.example.com"))).toBeUndefined();
+    expect((options.tls as import("node:tls").ConnectionOptions).checkServerIdentity!("127.0.0.1", cert("127.0.0.1"))).toBeInstanceOf(Error);
+    expect(clientOptions({ ...settings, sslMode: "disable" }, undefined).tls).toBeUndefined();
+  });
 });
 
 describe("grid values", () => {

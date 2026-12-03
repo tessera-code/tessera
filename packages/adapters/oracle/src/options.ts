@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
-import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField, type Endpoint } from "@tessera/core";
 
 export type Privilege = "SYSDBA" | "SYSOPER";
 
@@ -17,6 +17,8 @@ export interface OracleSettings {
   /** The wallet folder (or a file in it), for mutual TLS and tnsnames.ora aliases. */
   wallet?: string;
   readOnly: boolean;
+  /** The server, when it was given as host, port and service rather than a connect string. */
+  server?: { host: string; port: number; service?: string; tls: boolean };
 }
 
 export const connectionFields: ConnectionField[] = [
@@ -73,6 +75,7 @@ export function parseSettings(config: ConnectionConfig): OracleSettings {
 
   let connectString: string;
   let display: string;
+  let server: OracleSettings["server"];
   if (given) {
     if (/\/\/[^/@\s]*:[^/@\s]*@/.test(given) || /\bpassword\s*=/i.test(given)) {
       throw new TesseraError("invalid-input", "Leave the password out of the connect string; enter it in the password field.");
@@ -88,15 +91,37 @@ export function parseSettings(config: ConnectionConfig): OracleSettings {
     const address = `${host.includes(":") ? `[${host}]` : host}:${port}${service ? `/${service}` : ""}`;
     connectString = `${sslMode ? "tcps://" : ""}${address}`;
     display = address;
+    server = { host, port, ...(service ? { service } : {}), tls: sslMode !== undefined };
   }
 
-  const settings: OracleSettings = { connectString, display, readOnly: config.readOnly };
+  const settings: OracleSettings = { connectString, display, readOnly: config.readOnly, ...(server ? { server } : {}) };
   const user = text(o["user"]);
   if (user) settings.user = user;
   if (privilege) settings.privilege = privilege;
   const wallet = text(o["wallet"]);
   if (wallet) settings.wallet = wallet;
   return settings;
+}
+
+/**
+ * The server an SSH tunnel forwards to. Only for host, port and service:
+ * a connect string can name several addresses, and TLS (TCPS) checks the
+ * certificate against the host in the connect string, which through a
+ * tunnel is the tunnel's local address.
+ */
+export function tunnelTarget(config: ConnectionConfig): Endpoint {
+  const { server } = parseSettings(config);
+  if (!server) throw new TesseraError("invalid-input", "A connect string can't go through an SSH tunnel. Enter the host, port and service name instead.");
+  if (server.tls) {
+    throw new TesseraError("invalid-input", "Encrypted (TCPS) connections can't go through an SSH tunnel yet. Turn off encryption: the tunnel encrypts the connection as far as the SSH server.");
+  }
+  return { host: server.host, port: server.port };
+}
+
+/** The connect string for reaching the server through an SSH tunnel's local end. */
+export function tunnelConnectString(settings: OracleSettings, via: Endpoint): string {
+  const service = settings.server?.service;
+  return `${via.host}:${via.port}${service ? `/${service}` : ""}`;
 }
 
 /** The wallet folder: the path itself when it's a folder, else the folder holding it. */

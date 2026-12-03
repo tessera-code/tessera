@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionConfig, FieldInfo } from "@tessera/core";
 import { cleanMessage, mapOracleError } from "./errors.js";
-import { parseSettings } from "./options.js";
+import { parseSettings, tunnelConnectString, tunnelTarget } from "./options.js";
 import { changeStatements, ident, inlineSql, insertStatement, orderClause, Params, prepareValue, whereClause, type ColumnsInfo } from "./sql.js";
 import { columnType, exactSelect, numberValue, toJsonSafe } from "./values.js";
 
@@ -29,6 +29,14 @@ describe("settings", () => {
     expect(parseSettings(config({ host: "ignored", connectString: "mydb_high" })).connectString).toBe("mydb_high");
     expect(() => parseSettings(config({ connectString: "tcps://u:secret@h:1522/s" }))).toThrow(/password/);
     expect(() => parseSettings(config({ connectString: "(DESCRIPTION=(PASSWORD=x))" }))).toThrow(/password/);
+  });
+
+  it("goes through an SSH tunnel from host, port and service only", () => {
+    const fields = config({ host: "db.example.com", port: 1522, serviceName: "FREEPDB1" });
+    expect(tunnelTarget(fields)).toEqual({ host: "db.example.com", port: 1522 });
+    expect(tunnelConnectString(parseSettings(fields), { host: "127.0.0.1", port: 40003 })).toBe("127.0.0.1:40003/FREEPDB1");
+    expect(() => tunnelTarget(config({ connectString: "mydb_high" }))).toThrow(/connect string/);
+    expect(() => tunnelTarget(config({ host: "h", sslMode: "verify-full" }))).toThrow(/TCPS/);
   });
 
   it("rejects missing hosts, bad ports and unknown choices", () => {

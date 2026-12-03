@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionConfig, FieldInfo } from "@tessera/core";
 import { mapMssqlError, type ErrorContext } from "./errors.js";
-import { parseSettings, poolConfig } from "./options.js";
+import { parseSettings, poolConfig, tunnelTarget } from "./options.js";
 import { changeStatements, ident, inlineSql, orderClause, Params, prepareValue, whereClause } from "./sql.js";
 import { columnType, exactSelect, toJsonSafe } from "./values.js";
 
@@ -21,6 +21,14 @@ describe("settings", () => {
     expect(pool).toMatchObject({ server: "localhost", port: 1433, database: "shop", user: "sa", password: "pw", options: { encrypt: true, trustServerCertificate: true } });
     expect(poolConfig(parseSettings(config({ host: "h", sslMode: "disable" })), undefined, { max: 1, requestTimeout: 0 }).options).toMatchObject({ encrypt: false });
     expect(() => parseSettings(config({}))).toThrow(/host/);
+  });
+
+  it("goes through an SSH tunnel by port, keeping the server's name for TLS", () => {
+    const settings = { ...parseSettings(config({ host: "sql.example.com", port: 14330 })), via: { host: "127.0.0.1", port: 40002 } };
+    expect(poolConfig(settings, "pw", { max: 1, requestTimeout: 0 })).toMatchObject({ server: "127.0.0.1", port: 40002, options: { serverName: "sql.example.com", encrypt: true } });
+    expect(tunnelTarget(config({ host: "sql.example.com", port: 14330 }))).toEqual({ host: "sql.example.com", port: 14330 });
+    expect(() => tunnelTarget(config({ host: "h", instance: "SQLEXPRESS" }))).toThrow(/named instance/);
+    expect(poolConfig(parseSettings(config({ host: "h" })), "pw", { max: 1, requestTimeout: 0 }).options).not.toHaveProperty("serverName");
   });
 
   it("supports named instances, Windows accounts and Microsoft Entra ID", () => {

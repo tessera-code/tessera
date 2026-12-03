@@ -14,12 +14,21 @@ export const connectionOptionsSchema = z
   .refine((options) => Object.keys(options).length <= 50, "Too many connection options");
 export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Colour must look like #1a2b3c");
 
+/** An SSH tunnel's settings. Its password or key passphrase is in the keychain, under `secretRef`. */
+export const sshSettingsSchema = z.object({
+  host: z.string().trim().min(1, "Enter the SSH server's host name").max(255),
+  port: z.int().min(1).max(65535),
+  username: z.string().trim().min(1, "Enter the SSH user name").max(200),
+  privateKeyPath: z.string().trim().min(1).max(4096).optional(),
+});
+
 const storedConnectionSchema = z.object({
   id: z.uuid(),
   name: connectionNameSchema,
   engine: engineSchema,
   options: connectionOptionsSchema,
   secretRef: z.string().optional(),
+  ssh: sshSettingsSchema.extend({ secretRef: z.string().optional() }).optional(),
   readOnly: z.boolean(),
   color: colorSchema.optional(),
 });

@@ -6,6 +6,7 @@ import {
   type ConnectionConfig,
   type DatabaseAdapter,
   type DataRecord,
+  type Endpoint,
   type KeyEntry,
   type KeyInput,
   type Namespace,
@@ -15,6 +16,7 @@ import {
   type ReadOptions,
   type RecordKey,
   type ResultSet,
+  type SshTunnelConfig,
   type WriteResult,
 } from "@tessera/core";
 import type { ApplyChangesResult, ChangeFailure, ConnectionTestResult, SessionInfo } from "../../shared/ipc";
@@ -23,19 +25,34 @@ import { normalizeError, toIpcError } from "../errors";
 
 /** Where the session manager gets saved connections (the ConnectionService in the app). */
 export interface ConnectionLookup {
-  getConnectionWithSecret(id: string): Promise<{ config: ConnectionConfig; secret?: string }>;
+  getConnectionWithSecret(id: string): Promise<{ config: ConnectionConfig; secret?: string; sshSecret?: string }>;
 }
+
+/** An open SSH tunnel (see `@tessera/ssh`). */
+export interface TunnelHandle {
+  /** Its local end, which the adapter connects to. */
+  readonly local: Endpoint;
+  /** Why it can't log in to the SSH server again, if it can't. */
+  problem(): TesseraError | undefined;
+  close(): Promise<void>;
+}
+
+/** Opens a tunnel through `ssh` to `target`; `secret` is the SSH password or key passphrase. */
+export type TunnelOpener = (ssh: SshTunnelConfig, secret: string | undefined, target: Endpoint) => Promise<TunnelHandle>;
 
 export interface SessionManagerOptions {
   registry: AdapterRegistry;
   connections: ConnectionLookup;
   /** How long connecting may take before it fails with `timeout`. */
   connectTimeoutMs?: number;
+  /** For connections with SSH settings. */
+  tunnels?: TunnelOpener;
 }
 
 interface Session {
   config: ConnectionConfig;
   adapter: DatabaseAdapter;
+  tunnel: TunnelHandle | undefined;
   /** Running cancellable calls, by request id. */
   requests: Map<string, AbortController>;
 }
@@ -56,9 +73,9 @@ export class SessionManager {
     this.connectTimeoutMs = options.connectTimeoutMs ?? 20_000;
   }
 
-  /** `secret` replaces the saved password, for connections that don't save one. */
-  async open(connectionId: string, secret?: string): Promise<SessionInfo> {
-    const session = this.sessions.get(connectionId) ?? (await this.openOnce(connectionId, secret));
+  /** `secret` and `sshSecret` replace the saved passwords, for connections that don't save them. */
+  async open(connectionId: string, secret?: string, sshSecret?: string): Promise<SessionInfo> {
+    const session = this.sessions.get(connectionId) ?? (await this.openOnce(connectionId, secret, sshSecret));
     return describeSession(session);
   }
 
@@ -75,6 +92,7 @@ export class SessionManager {
       this.requestOwners.delete(requestId);
     }
     await session.adapter.disconnect().catch(() => undefined);
+    await session.tunnel?.close().catch(() => undefined);
   }
 
   async closeAll(): Promise<void> {
@@ -82,17 +100,19 @@ export class SessionManager {
   }
 
   /** Connects with unsaved settings, pings and disconnects. */
-  async test(config: ConnectionConfig, secret?: string): Promise<ConnectionTestResult> {
+  async test(config: ConnectionConfig, secret?: string, sshSecret?: string): Promise<ConnectionTestResult> {
     const adapter = this.options.registry.get(config.engine).create();
     const started = performance.now();
+    let tunnel: TunnelHandle | undefined;
     try {
-      await this.connect(adapter, config, secret);
+      tunnel = await this.connect(adapter, config, secret, sshSecret);
       await adapter.ping();
       return { durationMs: Math.round(performance.now() - started) };
     } catch (err) {
-      throw normalizeError(err, config);
+      throw tunnel?.problem() ?? normalizeError(err, config);
     } finally {
       await adapter.disconnect().catch(() => undefined);
+      await tunnel?.close().catch(() => undefined);
     }
   }
 
@@ -201,7 +221,7 @@ export class SessionManager {
     this.requestOwners.get(requestId)?.requests.get(requestId)?.abort();
   }
 
-  private openOnce(connectionId: string, secretOverride?: string): Promise<Session> {
+  private openOnce(connectionId: string, secretOverride?: string, sshSecretOverride?: string): Promise<Session> {
     let pending = this.opening.get(connectionId);
     if (!pending) {
       pending = (async () => {
@@ -209,13 +229,14 @@ export class SessionManager {
         const { config } = saved;
         const secret = secretOverride ?? saved.secret;
         const adapter = this.options.registry.get(config.engine).create();
+        let tunnel: TunnelHandle | undefined;
         try {
-          await this.connect(adapter, config, secret);
+          tunnel = await this.connect(adapter, config, secret, sshSecretOverride ?? saved.sshSecret);
         } catch (err) {
           await adapter.disconnect().catch(() => undefined);
           throw normalizeError(err, config);
         }
-        const session: Session = { config, adapter, requests: new Map() };
+        const session: Session = { config, adapter, tunnel, requests: new Map() };
         this.sessions.set(connectionId, session);
         return session;
       })().finally(() => this.opening.delete(connectionId));
@@ -224,7 +245,25 @@ export class SessionManager {
     return pending;
   }
 
-  private async connect(adapter: DatabaseAdapter, config: ConnectionConfig, secret?: string): Promise<void> {
+  /**
+   * Connects `adapter`, through an SSH tunnel when the connection has SSH
+   * settings, and returns the tunnel. On failure nothing is left open.
+   */
+  private async connect(adapter: DatabaseAdapter, config: ConnectionConfig, secret?: string, sshSecret?: string): Promise<TunnelHandle | undefined> {
+    let tunnel: TunnelHandle | undefined;
+    let failed = false;
+    const run = async () => {
+      if (!config.ssh) return adapter.connect(config, secret);
+      const factory = this.options.registry.get(config.engine);
+      if (!factory.tunnelTarget || !this.options.tunnels) {
+        throw new TesseraError("unsupported", `${factory.displayName} connections can't go through an SSH tunnel.`);
+      }
+      const opened = await this.options.tunnels(config.ssh, sshSecret, factory.tunnelTarget(config));
+      // Connecting already timed out: don't leave the tunnel open.
+      if (failed) return void (await opened.close());
+      tunnel = opened;
+      await adapter.connect(config, secret, { via: opened.local });
+    };
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
@@ -236,7 +275,13 @@ export class SessionManager {
       );
     });
     try {
-      await Promise.race([adapter.connect(config, secret), timeout]);
+      await Promise.race([run(), timeout]);
+      return tunnel;
+    } catch (err) {
+      failed = true;
+      const problem = tunnel?.problem();
+      await tunnel?.close().catch(() => undefined);
+      throw problem ?? err;
     } finally {
       clearTimeout(timer);
     }
@@ -262,7 +307,9 @@ export class SessionManager {
     try {
       return await abortable(run(session.adapter, controller.signal), controller.signal);
     } catch (err) {
-      throw normalizeError(err, session.config);
+      // The database connection failed because the tunnel can't log in again (e.g. the SSH server is down).
+      if (err instanceof CancelledError) throw err;
+      throw session.tunnel?.problem() ?? normalizeError(err, session.config);
     } finally {
       if (requestId !== undefined) {
         session.requests.delete(requestId);

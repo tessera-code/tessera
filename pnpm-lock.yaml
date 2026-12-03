@@ -223,6 +223,9 @@ importers:
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@tessera/ssh':
+        specifier: workspace:*
+        version: link:../../packages/ssh
       electron-updater:
         specifier: ^6.8.11
         version: 6.8.11(supports-color@7.2.0)
@@ -356,6 +359,19 @@ importers:
 
   packages/core: {}
 
+  packages/ssh:
+    dependencies:
+      '@tessera/core':
+        specifier: workspace:*
+        version: link:../core
+      ssh2:
+        specifier: 1.17.0
+        version: 1.17.0
+    devDependencies:
+      '@types/ssh2':
+        specifier: 1.15.6
+        version: 1.15.6
+
   tests/integration:
     dependencies:
       '@tessera/adapter-memory':
@@ -385,7 +401,16 @@ importers:
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@tessera/ssh':
+        specifier: workspace:*
+        version: link:../../packages/ssh
+      ssh2:
+        specifier: 1.17.0
+        version: 1.17.0
     devDependencies:
+      '@types/ssh2':
+        specifier: 1.15.6
+        version: 1.15.6
       testcontainers:
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)

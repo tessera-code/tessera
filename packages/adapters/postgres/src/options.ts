@@ -1,5 +1,7 @@
+import { isIP } from "node:net";
+import { checkServerIdentity, type ConnectionOptions } from "node:tls";
 import type { PoolConfig } from "pg";
-import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField, type Endpoint } from "@tessera/core";
 
 export type SslMode = "disable" | "require" | "verify-full";
 
@@ -23,6 +25,8 @@ export interface PostgresSettings {
    * `default_transaction_read_only = on`, so the server itself refuses writes.
    */
   readOnly: boolean;
+  /** Connect here instead: the local end of an SSH tunnel to host:port. */
+  via?: Endpoint;
 }
 
 /** The connection form. Empty fields fall back to the defaults in `parseSettings`. */
@@ -74,23 +78,30 @@ export function parseSettings(config: ConnectionConfig): PostgresSettings {
 /** node-postgres settings for one database on the server. */
 export function poolConfig(settings: PostgresSettings, secret: string | undefined, database: string): PoolConfig {
   return {
-    host: settings.host,
-    port: settings.port,
+    host: settings.via?.host ?? settings.host,
+    port: settings.via?.port ?? settings.port,
     database,
     user: settings.user,
     ...(secret === undefined ? {} : { password: secret }),
     ssl:
       settings.sslMode === "disable"
         ? false
-        : settings.sslMode === "require"
-          ? { rejectUnauthorized: false }
-          : { rejectUnauthorized: true },
+        : { rejectUnauthorized: settings.sslMode === "verify-full", ...(settings.via ? tunnelTls(settings.host) : {}) },
     application_name: "Tessera",
     ...(settings.readOnly ? { options: "-c default_transaction_read_only=on" } : {}),
     connectionTimeoutMillis: 15_000,
     idleTimeoutMillis: 60_000,
     max: 4,
   };
+}
+
+/**
+ * TLS through an SSH tunnel: the socket goes to the tunnel's local port, but
+ * the certificate is the server's, so send its host name (SNI, which some
+ * hosted services route by) and check the certificate against it.
+ */
+export function tunnelTls(host: string): ConnectionOptions {
+  return { ...(isIP(host) ? {} : { servername: host }), checkServerIdentity: (_name, cert) => checkServerIdentity(host, cert) };
 }
 
 export function describeServer(settings: PostgresSettings): string {

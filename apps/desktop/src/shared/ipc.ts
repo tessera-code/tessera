@@ -7,6 +7,7 @@ import type {
   DataRecord,
   EngineId,
   ErrorCode,
+  HostKeyInfo,
   KeyEntry,
   KeyInput,
   Namespace,
@@ -69,10 +70,10 @@ export interface TesseraApi {
     testConnection(input: ConnectionTestInput): Promise<ConnectionTestResult>;
     /**
      * Connects a saved connection. Opening one that is already open returns its
-     * session. `password` is used instead of the saved one, for connections
-     * whose password isn't saved; it is not stored.
+     * session. `password` and `sshPassword` are used instead of the saved
+     * ones, for connections that don't save them; they are not stored.
      */
-    open(connectionId: string, password?: string): Promise<SessionInfo>;
+    open(connectionId: string, password?: string, sshPassword?: string): Promise<SessionInfo>;
     close(connectionId: string): Promise<void>;
     ping(connectionId: string): Promise<void>;
     listNamespaces(connectionId: string, parent?: ObjectRef): Promise<Namespace[]>;
@@ -111,6 +112,14 @@ export interface TesseraApi {
     putKey(connectionId: string, target: ObjectRef, key: RecordKey | undefined, entry: KeyInput): Promise<RecordKey | undefined>;
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
+  };
+  ssh: {
+    /**
+     * Trusts an SSH server's host key from a `host-key-unknown` or
+     * `host-key-changed` error, after the user has checked its fingerprint.
+     * Only a key the server actually offered can be trusted.
+     */
+    trustHostKey(key: HostKeyInfo): Promise<void>;
   };
 }
 
@@ -158,7 +167,22 @@ export interface AppInfo {
  */
 export type ConnectionSummary = Omit<ConnectionConfig, "secretRef" | "ssh"> & {
   hasPassword: boolean;
+  ssh?: SshSettings;
+  /** Whether the SSH password, or the private key's passphrase, is saved. */
+  hasSshPassword: boolean;
 };
+
+/**
+ * Connect through this SSH server. With `privateKeyPath` it logs in with
+ * that key, and `sshPassword` (elsewhere) is the key's passphrase; without,
+ * `sshPassword` is the password.
+ */
+export interface SshSettings {
+  host: string;
+  port: number;
+  username: string;
+  privateKeyPath?: string;
+}
 
 export interface ConnectionList {
   connections: ConnectionSummary[];
@@ -176,11 +200,14 @@ export interface ConnectionInput {
   color?: string;
   /** Stored in the OS keychain, never in the settings file. */
   password?: string;
+  ssh?: SshSettings;
+  /** The SSH password or key passphrase, stored in the OS keychain. */
+  sshPassword?: string;
 }
 
 /**
- * Fields left out stay as they are. For `color` and `password`, `null` clears
- * the value.
+ * Fields left out stay as they are. For `color`, `password`, `ssh` and
+ * `sshPassword`, `null` clears the value (no `ssh` also clears `sshPassword`).
  */
 export interface ConnectionPatch {
   name?: string;
@@ -189,6 +216,8 @@ export interface ConnectionPatch {
   readOnly?: boolean;
   color?: string | null;
   password?: string | null;
+  ssh?: SshSettings | null;
+  sshPassword?: string | null;
 }
 
 export interface EngineInfo {
@@ -197,18 +226,22 @@ export interface EngineInfo {
   capabilities: AdapterCapabilities;
   connectionFields: ConnectionField[];
   usesPassword: boolean;
+  /** Whether connections can go through an SSH tunnel. */
+  supportsSsh: boolean;
 }
 
 /**
  * Settings to test before (or without) saving. When editing a saved
- * connection, pass its `connectionId` and leave `password` out to test with
- * the stored password.
+ * connection, pass its `connectionId` and leave `password` (or
+ * `sshPassword`) out to test with the stored one.
  */
 export interface ConnectionTestInput {
   connectionId?: string;
   engine: EngineId;
   options: Record<string, string | number | boolean>;
   password?: string;
+  ssh?: SshSettings;
+  sshPassword?: string;
 }
 
 export interface ConnectionTestResult {
@@ -245,6 +278,8 @@ export interface IpcError {
   code: ErrorCode;
   message: string;
   detail?: string;
+  /** For `host-key-unknown` and `host-key-changed`: the key to show, and trust with `ssh.trustHostKey`. */
+  hostKey?: HostKeyInfo;
 }
 
 export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: IpcError };
@@ -308,4 +343,5 @@ export const IpcChannel = {
   dbGetKey: "db:get-key",
   dbPutKey: "db:put-key",
   dbCancel: "db:cancel",
+  sshTrustHostKey: "ssh:trust-host-key",
 } as const;

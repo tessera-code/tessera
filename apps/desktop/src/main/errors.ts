@@ -26,9 +26,12 @@ export function describeTarget(config?: Pick<ConnectionConfig, "options">): stri
  */
 export function toIpcError(err: unknown, log: (...args: unknown[]) => void = console.error): IpcError {
   if (err instanceof TesseraError) {
-    return err.detail === undefined
-      ? { code: err.code, message: err.message }
-      : { code: err.code, message: err.message, detail: err.detail };
+    return {
+      code: err.code,
+      message: err.message,
+      ...(err.detail === undefined ? {} : { detail: err.detail }),
+      ...(err.hostKey === undefined ? {} : { hostKey: err.hostKey }),
+    };
   }
   log("Unexpected error:", err);
   return {

@@ -167,3 +167,57 @@ describe("changesConnection", () => {
     expect(changesConnection({ readOnly: true })).toBe(true);
   });
 });
+
+describe("SSH tunnel settings", () => {
+  const ssh = { host: "bastion.example.com", port: 22, username: "deploy", privateKeyPath: "/home/deploy/.ssh/id_ed25519" };
+
+  it("saves the SSH settings, and the passphrase in the keychain only", async () => {
+    const created = await (await service()).create({ ...input, ssh, sshPassword: "ssh-passphrase-secret" });
+    expect(created).toMatchObject({ ssh, hasPassword: true, hasSshPassword: true });
+    expect(created.ssh).not.toHaveProperty("secretRef");
+
+    const restarted = await service();
+    expect(restarted.list().connections).toEqual([created]);
+    expect(await restarted.getConnectionWithSecret(created.id)).toMatchObject({ secret: "hunter2-very-secret", sshSecret: "ssh-passphrase-secret" });
+    expect(await allFilesText()).not.toContain("ssh-passphrase-secret");
+  });
+
+  it("changes, forgets and removes SSH settings", async () => {
+    const svc = await service();
+    const created = await svc.create({ ...input, ssh, sshPassword: "one" });
+
+    const moved = await svc.update(created.id, { ssh: { ...ssh, port: 2222 } });
+    expect(moved).toMatchObject({ ssh: { port: 2222 }, hasSshPassword: true });
+    expect((await svc.getConnectionWithSecret(created.id)).sshSecret).toBe("one");
+
+    expect(await svc.update(created.id, { sshPassword: "two" })).toMatchObject({ hasSshPassword: true });
+    expect((await svc.getConnectionWithSecret(created.id)).sshSecret).toBe("two");
+    expect(await svc.update(created.id, { sshPassword: null })).toMatchObject({ hasSshPassword: false });
+
+    await svc.update(created.id, { sshPassword: "three" });
+    const removed = await svc.update(created.id, { ssh: null });
+    expect(removed).not.toHaveProperty("ssh");
+    expect(removed.hasSshPassword).toBe(false);
+    expect(await allFilesText()).not.toContain("three");
+    // Without SSH settings, there's nothing to save an SSH password for.
+    expect(await svc.update(created.id, { sshPassword: "four" })).toMatchObject({ hasSshPassword: false });
+  });
+
+  it("copies the SSH passphrase with the connection, and deletes it with it", async () => {
+    const svc = await service();
+    const created = await svc.create({ ...input, ssh, sshPassword: "copied" });
+    const copy = await svc.duplicate(created.id);
+    expect(copy).toMatchObject({ ssh, hasSshPassword: true });
+    expect((await svc.getConnectionWithSecret(copy.id)).sshSecret).toBe("copied");
+
+    await svc.delete(created.id);
+    await svc.delete(copy.id);
+    expect(await allFilesText()).not.toContain("copied");
+  });
+
+  it("validates SSH settings", async () => {
+    const svc = await service();
+    await expect(svc.create({ ...input, ssh: { ...ssh, host: " " } })).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(svc.create({ ...input, ssh: { ...ssh, port: 70000 } })).rejects.toBeInstanceOf(InvalidInputError);
+  });
+});

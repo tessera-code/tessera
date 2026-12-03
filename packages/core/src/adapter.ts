@@ -26,6 +26,22 @@ export interface AdapterCapabilities {
   keyEditing?: boolean;
 }
 
+/** A TCP address. */
+export interface Endpoint {
+  host: string;
+  port: number;
+}
+
+export interface ConnectOptions {
+  /**
+   * Open the connection's socket to this address instead of the server's
+   * own: the local end of an SSH tunnel to the address the factory's
+   * `tunnelTarget` returned. Everything else, such as checking a TLS
+   * certificate against the server's host name, stays as it would be.
+   */
+  via?: Endpoint;
+}
+
 /** Options for operations that may run long. Adapters should stop work when `signal` aborts. */
 export interface OperationOptions {
   signal?: AbortSignal;
@@ -45,8 +61,11 @@ export interface DatabaseAdapter {
   readonly engine: EngineId;
   readonly capabilities: AdapterCapabilities;
 
-  /** `secret` is the password read from the OS keychain, if the connection has one. */
-  connect(config: ConnectionConfig, secret?: string): Promise<void>;
+  /**
+   * `secret` is the password read from the OS keychain, if the connection has
+   * one. `options.via` is only given to adapters whose factory has `tunnelTarget`.
+   */
+  connect(config: ConnectionConfig, secret?: string, options?: ConnectOptions): Promise<void>;
   disconnect(): Promise<void>;
   /** A cheap round trip, used by "Test connection" and to detect dropped connections. */
   ping(): Promise<void>;
@@ -174,5 +193,12 @@ export interface AdapterFactory {
   connectionFields: ConnectionField[];
   /** Whether connecting can take a password, which is kept in the OS keychain. */
   usesPassword: boolean;
+  /**
+   * For SSH tunnels: the one server these settings connect to, which the
+   * tunnel forwards a local port to (see `ConnectOptions.via`). Throws
+   * `invalid-input` when they can't go through a tunnel, e.g. a connection
+   * string naming several hosts. Engines without it don't offer tunnels.
+   */
+  tunnelTarget?(config: ConnectionConfig): Endpoint;
   create(): DatabaseAdapter;
 }
