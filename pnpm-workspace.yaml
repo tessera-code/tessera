@@ -11,5 +11,7 @@ allowBuilds:
   protobufjs: false
   ssh2: false
   esbuild: true
+  # Its install script only reports on the Thick mode binaries; the Oracle adapter uses Thin mode.
+  oracledb: false
 minimumReleaseAgeExclude:
   - mssql@12.8.4

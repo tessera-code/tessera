@@ -208,6 +208,9 @@ importers:
       '@tessera/adapter-mysql':
         specifier: workspace:*
         version: link:../../packages/adapters/mysql
+      '@tessera/adapter-oracle':
+        specifier: workspace:*
+        version: link:../../packages/adapters/oracle
       '@tessera/adapter-postgres':
         specifier: workspace:*
         version: link:../../packages/adapters/postgres
@@ -226,6 +229,9 @@ importers:
       mysql2:
         specifier: ^3.26.0
         version: 3.26.0(@types/node@26.6.11)
+      oracledb:
+        specifier: ^26.1.0
+        version: 26.1.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -304,6 +310,19 @@ importers:
         specifier: ^3.26.0
         version: 3.26.0(@types/node@26.6.11)
 
+  packages/adapters/oracle:
+    dependencies:
+      '@tessera/core':
+        specifier: workspace:*
+        version: link:../../core
+      oracledb:
+        specifier: ^26.1.0
+        version: 26.1.0
+    devDependencies:
+      '@types/oracledb':
+        specifier: ^26.0.1
+        version: 26.0.1
+
   packages/adapters/postgres:
     dependencies:
       '@tessera/core':
@@ -339,6 +358,9 @@ importers:
       '@tessera/adapter-mysql':
         specifier: workspace:*
         version: link:../../packages/adapters/mysql
+      '@tessera/adapter-oracle':
+        specifier: workspace:*
+        version: link:../../packages/adapters/oracle
       '@tessera/adapter-postgres':
         specifier: workspace:*
         version: link:../../packages/adapters/postgres
@@ -1145,6 +1167,9 @@ packages:
 
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
+
+  '@types/oracledb@26.0.1':
+    resolution: {integrity: sha512-+PN2zINSM1vNtRiIz5D2WDboSuMv1YIe66XI3y+X1m4VGz9Ley4yyP65EwnANsBeF1qH/EpKjr5oj6sVIlq8ag==}
 
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
@@ -2580,6 +2605,10 @@ packages:
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
+
+  oracledb@26.1.0:
+    resolution: {integrity: sha512-pfxAMA9WrUU/vjTpbWEvB3y/XyKz5dnJRgcGnMDWVJricDqXUt1vjrYmPGiBesQrlOBbJMw+HD29aLdANnzu+Q==}
+    engines: {node: '>=18.12'}
 
   p-cancelable@2.1.1:
     resolution: {integrity: sha512-BZOr3nRQHOntUjTrH8+Lh54smKHoHyur8We1V8DSMVrl5A2malOOwuJRnKRDjSnkoeBh4at6BwEnb5I7Jl31wg==}
@@ -4151,6 +4180,10 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  '@types/oracledb@26.0.1':
+    dependencies:
+      '@types/node': 26.6.11
+
   '@types/pg@8.23.1':
     dependencies:
       '@types/node': 26.6.11
@@ -5672,6 +5705,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
       word-wrap: 1.2.5
+
+  oracledb@26.1.0: {}
 
   p-cancelable@2.1.1: {}
 

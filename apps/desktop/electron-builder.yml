@@ -8,6 +8,10 @@ directories:
 files:
   - out/**
   - package.json
+  # The Oracle adapter uses Thin mode; oracledb's Thick mode binaries (one per platform) aren't needed,
+  # and would break the macOS universal build.
+  - "!**/node_modules/oracledb/build/**"
+  - "!**/node_modules/oracledb/package/**"
 # No spaces in file names: GitHub renames spaces in release assets, which
 # would break the links in latest*.yml that auto-update reads.
 artifactName: "${productName}-${version}-${arch}.${ext}"

@@ -58,6 +58,6 @@ complete example that needs no container. If the engine's key field has its own 
 
 To run against a server you already have instead of a container, set
 `TESSERA_TEST_POSTGRES_URL`, `TESSERA_TEST_MYSQL_URL`, `TESSERA_TEST_MARIADB_URL`,
-`TESSERA_TEST_MONGODB_URL` or `TESSERA_TEST_MSSQL_URL` (see `src/servers/`). The tests create and drop their own tables.
+`TESSERA_TEST_MONGODB_URL`, `TESSERA_TEST_MSSQL_URL` or `TESSERA_TEST_ORACLE_URL` (see `src/servers/`). The tests create and drop their own tables.
 
 Add the adapter package to this package's `dependencies`.

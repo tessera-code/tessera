@@ -174,3 +174,63 @@ describe("T-SQL dialect", () => {
     ]);
   });
 });
+
+describe("Oracle dialect", () => {
+  const ora = { oracle: true };
+  const texts = (sql: string) => analyzeSql(sql, ora).map((s) => s.text);
+  const analyze = (sql: string) => analyzeSql(sql, ora).map((s) => [s.command, s.kind, s.destructive ?? null]);
+
+  it("keeps PL/SQL blocks whole, with their final semicolon", () => {
+    const sql = [
+      "SELECT 1 FROM dual;",
+      "BEGIN",
+      "  IF 1 = 1 THEN NULL; END IF;",
+      "  FOR r IN (SELECT 1 FROM dual) LOOP NULL; END LOOP;",
+      "  CASE WHEN 1 = 1 THEN NULL; END CASE;",
+      "  BEGIN NULL; END;",
+      "END;",
+      "DECLARE n NUMBER := CASE WHEN 1 = 1 THEN 1 END; BEGIN n := 2; END;",
+      "SELECT 2 FROM dual",
+    ].join("\n");
+    expect(texts(sql)).toEqual([
+      "SELECT 1 FROM dual",
+      sql.slice(sql.indexOf("BEGIN"), sql.indexOf("END;\nDECLARE") + 4),
+      "DECLARE n NUMBER := CASE WHEN 1 = 1 THEN 1 END; BEGIN n := 2; END;",
+      "SELECT 2 FROM dual",
+    ]);
+  });
+
+  it("runs program units to a / line, and / ends any statement", () => {
+    const sql = "CREATE OR REPLACE PACKAGE p AS\n  PROCEDURE a;\nEND p;\n/\nCREATE OR REPLACE PACKAGE BODY p AS\n  PROCEDURE a IS BEGIN NULL; END;\nEND p;\n/\nSELECT 1 FROM dual\n/\nSELECT 'a / b', 3/4 FROM dual";
+    expect(texts(sql)).toEqual([
+      "CREATE OR REPLACE PACKAGE p AS\n  PROCEDURE a;\nEND p;",
+      "CREATE OR REPLACE PACKAGE BODY p AS\n  PROCEDURE a IS BEGIN NULL; END;\nEND p;",
+      "SELECT 1 FROM dual",
+      "SELECT 'a / b', 3/4 FROM dual",
+    ]);
+    expect(texts("CREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW BEGIN :new.id := 1; END;")).toHaveLength(1);
+  });
+
+  it("reads q-quoted strings and names with $ and #", () => {
+    expect(texts("SELECT q'[it's; here]', Q'{a'b}', nq'!x;!' FROM v$session; SELECT x# FROM t")).toEqual([
+      "SELECT q'[it's; here]', Q'{a'b}', nq'!x;!' FROM v$session",
+      "SELECT x# FROM t",
+    ]);
+    expect(analyze("SELECT q'[DELETE FROM t]' FROM dual")).toEqual([["SELECT", "read", null]]);
+  });
+
+  it("classifies statements, PL/SQL as writes, and flags destructive ones", () => {
+    expect(analyze("SELECT * FROM t FOR UPDATE")).toEqual([["SELECT", "read", null]]);
+    expect(analyze("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'")).toEqual([["ALTER", "control", null]]);
+    expect(analyze("COMMIT; ROLLBACK; SET TRANSACTION READ ONLY")).toEqual([
+      ["COMMIT", "control", null],
+      ["ROLLBACK", "control", null],
+      ["SET", "control", null],
+    ]);
+    expect(analyze("BEGIN DBMS_SESSION.SLEEP(1); END;")).toEqual([["BEGIN", "write", null]]);
+    expect(analyze('BEGIN UPDATE t SET a = 1 WHERE id = 1; DELETE FROM "T"; END;')[0]?.[2]).toBe("DELETE without WHERE removes every row of T.");
+    expect(analyze("CREATE PROCEDURE p AS BEGIN DELETE FROM t; END;")).toEqual([["CREATE", "write", null]]);
+    expect(analyze("DROP TABLE t PURGE")[0]?.[2]).toMatch(/DROP TABLE/);
+    expect(analyze("MERGE INTO t USING u ON (t.id = u.id) WHEN MATCHED THEN UPDATE SET t.a = u.a")[0]?.[1]).toBe("write");
+  });
+});
