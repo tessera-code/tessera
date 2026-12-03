@@ -14,6 +14,7 @@
     "@tessera/adapter-mongodb": "workspace:*",
     "@tessera/adapter-mssql": "workspace:*",
     "@tessera/adapter-mysql": "workspace:*",
+    "@tessera/adapter-oracle": "workspace:*",
     "@tessera/adapter-postgres": "workspace:*",
     "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*"

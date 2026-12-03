@@ -25,6 +25,56 @@ export interface SqlDialect {
    * every write and destructive keyword in it counts, not only the first.
    */
   tsql?: boolean;
+  /**
+   * Oracle: `q'[…]'` strings, `$` and `#` in names, a `/` line ending a
+   * statement (as in SQL*Plus and SQL Developer), and PL/SQL, whose `;`
+   * don't end the statement: an anonymous block (BEGIN or DECLARE) runs to
+   * its last END, and CREATE PROCEDURE, FUNCTION, PACKAGE, TRIGGER or TYPE
+   * to a `/` line or the end of the text.
+   */
+  oracle?: boolean;
+}
+
+/** Oracle's alternative quoting: q'[…]', Q'{…}', nq'<…>', q'!…!'. */
+const Q_QUOTE = /^[nN]?[qQ]'(.)/s;
+const Q_CLOSERS: Record<string, string> = { "[": "]", "{": "}", "(": ")", "<": ">" };
+
+/** Whether `i` is the start of a line holding only `/` (SQL*Plus's "run this"). */
+function isSlashLine(sql: string, i: number): boolean {
+  const lineStart = sql.lastIndexOf("\n", i - 1) + 1;
+  const lineEnd = sql.indexOf("\n", i);
+  return sql.slice(lineStart, lineEnd < 0 ? sql.length : lineEnd).trim() === "/";
+}
+
+/**
+ * Whether an Oracle statement so far is PL/SQL whose `;` don't end it.
+ * Anonymous blocks end once their BEGIN … END pairs (counting CASE … END,
+ * not END IF or END LOOP) balance out; program units only at a `/` line.
+ */
+function inPlsql(tokens: Token[]): boolean {
+  const words = tokens.filter((t) => t.type === "word").map((t) => t.value);
+  if (words[0] === "CREATE") {
+    let at = 1;
+    if (words[at] === "OR" && words[at + 1] === "REPLACE") at += 2;
+    if (words[at] === "EDITIONABLE" || words[at] === "NONEDITIONABLE" || words[at] === "EDITIONING") at++;
+    return ["PROCEDURE", "FUNCTION", "PACKAGE", "TRIGGER", "TYPE", "LIBRARY"].includes(words[at] ?? "");
+  }
+  if (words[0] !== "BEGIN" && words[0] !== "DECLARE") return false;
+  let open = 0;
+  let begun = false;
+  for (const [i, word] of words.entries()) {
+    if (word === "BEGIN" || (word === "CASE" && words[i - 1] !== "END")) {
+      open++;
+      if (word === "BEGIN") begun = true;
+    } else if (word === "END" && !["IF", "LOOP"].includes(words[i + 1] ?? "")) open--;
+  }
+  return !begun || open > 0;
+}
+
+/** Whether an Oracle statement is PL/SQL (an anonymous block or a program unit), which keeps its final `;`. */
+function isPlsql(tokens: Token[]): boolean {
+  const first = tokens.find((t) => t.type === "word")?.value;
+  return first === "BEGIN" || first === "DECLARE" || (first === "CREATE" && inPlsql(tokens));
 }
 
 /** A `GO` line: sqlcmd's and SSMS's batch separator (optionally with a repeat count). */
@@ -100,6 +150,18 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
           i += 2;
         } else i++;
       }
+    } else if (dialect.oracle && c === "/" && isSlashLine(sql, i)) {
+      finish(i);
+      start = i + 1;
+      i++;
+    } else if (dialect.oracle && /[nNqQ]/.test(c) && !/[\w$#]/.test(sql[i - 1] ?? "") && Q_QUOTE.test(sql.slice(i, i + 4))) {
+      const quote = sql.indexOf("'", i);
+      const open = sql[quote + 1]!;
+      const closing = `${Q_CLOSERS[open] ?? open}'`;
+      const end = sql.indexOf(closing, quote + 2);
+      const close = end < 0 ? n : end;
+      tokens.push({ type: "string", value: sql.slice(quote + 2, close), depth });
+      i = end < 0 ? n : end + 2;
     } else if (c === "'") {
       const prev = sql[i - 1];
       const backslashes = dialect.mysql || prev === "E" || prev === "e";
@@ -135,7 +197,7 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
     } else if (/[A-Za-z_]/.test(c) || (dialect.tsql && (c === "@" || c === "#"))) {
       // T-SQL names can start with @ (variables) or # (temporary tables).
       let j = i + 1;
-      while (j < n && (dialect.tsql ? /[\w$@#]/ : /[\w$]/).test(sql[j]!)) j++;
+      while (j < n && (dialect.tsql ? /[\w$@#]/ : dialect.oracle ? /[\w$#]/ : /[\w$]/).test(sql[j]!)) j++;
       const word = sql.slice(i, j).toUpperCase();
       // T-SQL: a GO line ends the batch, like a semicolon.
       if (dialect.tsql && word === "GO") {
@@ -150,8 +212,14 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
       }
       tokens.push({ type: "word", value: word, depth });
       i = j;
-    } else if (c === ";" && dialect.sqlite && inTriggerBody(tokens)) {
+    } else if (c === ";" && ((dialect.sqlite && inTriggerBody(tokens)) || (dialect.oracle && inPlsql(tokens)))) {
       tokens.push({ type: "punct", value: c, depth });
+      i++;
+    } else if (c === ";" && dialect.oracle && isPlsql(tokens)) {
+      // The END; that closes an anonymous block: PL/SQL needs its semicolon.
+      tokens.push({ type: "punct", value: c, depth });
+      finish(i + 1);
+      start = i + 1;
       i++;
     } else if (c === ";") {
       finish(i);
@@ -275,10 +343,44 @@ function classify(tokens: Token[]): Pick<StatementAnalysis, "command" | "kind"> 
 /** Every statement in `sql`, classified. Comment-only input gives an empty list. */
 export function analyzeSql(sql: string, dialect: SqlDialect = {}): StatementAnalysis[] {
   return splitSql(sql, dialect).map(({ text, tokens }) => {
+    if (dialect.oracle) return analyzeOracle(text, tokens);
     const { command, kind } = dialect.tsql ? classifyTsql(tokens) : classify(tokens);
     const destructive = dialect.tsql ? tsqlDestructiveReason(tokens) : destructiveReason(tokens, command);
     return destructive ? { text, command, kind, destructive } : { text, command, kind };
   });
+}
+
+// --- Oracle ---
+
+/**
+ * PL/SQL can do anything, so it's a write. An anonymous block runs at once,
+ * so each statement in it is checked for DELETE or UPDATE without WHERE
+ * (DDL inside EXECUTE IMMEDIATE is a string, so it isn't seen); creating a
+ * procedure or trigger runs nothing. ALTER SESSION only changes settings.
+ */
+function analyzeOracle(text: string, tokens: Token[]): StatementAnalysis {
+  const words = tokens.filter((t) => t.type === "word").map((t) => t.value);
+  const command = words[0] ?? "?";
+  let kind: StatementAnalysis["kind"];
+  let destructive: string | undefined;
+  if (isPlsql(tokens)) {
+    kind = "write";
+    if (command !== "CREATE") {
+      let from = 0;
+      for (let i = 0; i <= tokens.length && !destructive; i++) {
+        if (i < tokens.length && !(tokens[i]!.type === "punct" && tokens[i]!.value === ";")) continue;
+        const part = tokens.slice(from, i);
+        from = i + 1;
+        if (part.length) destructive = destructiveReason(part, "");
+      }
+    }
+  } else if (command === "ALTER" && words[1] === "SESSION") {
+    kind = "control";
+  } else {
+    kind = classify(tokens).kind;
+    destructive = destructiveReason(tokens, command);
+  }
+  return destructive ? { text, command, kind, destructive } : { text, command, kind };
 }
 
 // --- T-SQL: statements without semicolons ---

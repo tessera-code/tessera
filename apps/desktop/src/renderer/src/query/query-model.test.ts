@@ -74,3 +74,15 @@ describe("SQL Server", () => {
     expect(selectStatement({ path: ["shop", "dbo", "Order Items"], kind: "table" }, "mssql", caps)).toBe("SELECT TOP 100 *\nFROM shop.dbo.[Order Items];\n");
   });
 });
+
+describe("Oracle", () => {
+  const caps: AdapterCapabilities = { model: "relational", queryLanguage: "sql", transactions: true, schemas: false };
+  it("writes Oracle SQL: upper-case names bare, others quoted, and FETCH FIRST", () => {
+    expect(sqlDialect("oracle")).toEqual({ oracle: true });
+    expect(sqlName("ORDERS", "oracle")).toBe("ORDERS");
+    expect(sqlName("V$SESSION", "oracle")).toBe("V$SESSION");
+    expect(sqlName("orders", "oracle")).toBe('"orders"');
+    expect(qualifiedName({ path: ["HR", "Order Items"], kind: "table" }, "oracle", caps)).toBe('HR."Order Items"');
+    expect(selectStatement({ path: ["HR", "EMPLOYEES"], kind: "table" }, "oracle", caps)).toBe("SELECT *\nFROM HR.EMPLOYEES\nFETCH FIRST 100 ROWS ONLY;\n");
+  });
+});

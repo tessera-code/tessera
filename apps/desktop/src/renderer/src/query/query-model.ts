@@ -22,13 +22,17 @@ export function sqlDialect(engine: EngineId | undefined): SqlDialect {
   if (engine === "mysql") return { mysql: true, backticks: true };
   if (engine === "sqlite") return { sqlite: true };
   if (engine === "mssql") return { tsql: true };
+  if (engine === "oracle") return { oracle: true };
   return {};
 }
 
 const SIMPLE_NAME = /^[a-z_][a-z0-9_]*$/;
+/** Oracle folds unquoted names to upper case, so those are the ones that can go bare. */
+const ORACLE_SIMPLE_NAME = /^[A-Z][A-Z0-9_$#]*$/;
 
 /** A name as SQL needs it: bare when it's simple lower case, otherwise quoted. */
 export function sqlName(name: string, engine?: EngineId): string {
+  if (engine === "oracle") return ORACLE_SIMPLE_NAME.test(name) ? name : `"${name}"`;
   if (SIMPLE_NAME.test(name)) return name;
   if (engine === "mssql") return `[${name.replaceAll("]", "]]")}]`;
   return engine === "mysql" ? `\`${name.replaceAll("`", "``")}\`` : `"${name.replaceAll('"', '""')}"`;
@@ -54,6 +58,7 @@ export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?
   if (capabilities && capabilities.queryLanguage !== "sql") return "";
   // SQL Server: TOP instead of LIMIT, and the full name, since one connection reaches every database.
   if (engine === "mssql") return `SELECT TOP 100 *\nFROM ${ref.path.map((p) => sqlName(p, engine)).join(".")};\n`;
+  if (engine === "oracle") return `SELECT *\nFROM ${qualifiedName(ref, engine, capabilities)}\nFETCH FIRST 100 ROWS ONLY;\n`;
   return `SELECT *\nFROM ${qualifiedName(ref, engine, capabilities)}\nLIMIT 100;\n`;
 }
 

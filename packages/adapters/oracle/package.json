@@ -1,0 +1,23 @@
+{
+  "name": "@tessera/adapter-oracle",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Oracle Database adapter for Tessera, using node-oracledb in Thin mode (no Oracle Client needed).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/core": "workspace:*",
+    "oracledb": "^26.1.0"
+  },
+  "devDependencies": {
+    "@types/oracledb": "^26.0.1"
+  }
+}
