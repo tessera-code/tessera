@@ -1,0 +1,55 @@
+# Changelog
+
+## 1.0.0 (2026-12-03)
+
+
+### Features
+
+* **connections:** saved connections with versioned settings and keychain passwords ([0e7e75c](https://github.com/tessera-code/tessera/commit/0e7e75c5efe29c7f193054c606b01060a7020b9c))
+* **connections:** saved connections with versioned settings and keychain passwords ([83699ad](https://github.com/tessera-code/tessera/commit/83699ad09f8835d1d67b0d8cc3056c87120de7c6)), closes [#3](https://github.com/tessera-code/tessera/issues/3)
+* **core:** adapter registry, sessions and database IPC ([63d26d5](https://github.com/tessera-code/tessera/commit/63d26d58e7c8c8660a087ed8b9194eb7d67c8fd3))
+* **core:** adapter registry, sessions and database IPC ([03fcbe9](https://github.com/tessera-code/tessera/commit/03fcbe925f00502f75aba001a11a0b1bdb237d6b)), closes [#4](https://github.com/tessera-code/tessera/issues/4)
+* **mongodb:** MongoDB adapter ([8171e7f](https://github.com/tessera-code/tessera/commit/8171e7fb03195dfb79e738300e943604c6149284))
+* **mongodb:** MongoDB adapter ([6dd8838](https://github.com/tessera-code/tessera/commit/6dd8838a0bbcc3ec728088423a3a172e5437f5d2)), closes [#15](https://github.com/tessera-code/tessera/issues/15)
+* **mssql:** SQL Server adapter ([f6ffd7e](https://github.com/tessera-code/tessera/commit/f6ffd7ee8694b8b5dafe00787a96b68ececbf62c))
+* **mssql:** SQL Server adapter ([c5d9d32](https://github.com/tessera-code/tessera/commit/c5d9d32e11233d9821227af448e620ba81369a3c)), closes [#21](https://github.com/tessera-code/tessera/issues/21)
+* **mysql:** MySQL and MariaDB adapter ([f1d9863](https://github.com/tessera-code/tessera/commit/f1d986346ebd9225ea6e27b0ed6b68de5f5d8fc6))
+* **mysql:** MySQL and MariaDB adapter ([652c214](https://github.com/tessera-code/tessera/commit/652c214f1d9983f576a9715a5e7cefd96ff96458)), closes [#13](https://github.com/tessera-code/tessera/issues/13)
+* **oracle:** Oracle adapter ([3380711](https://github.com/tessera-code/tessera/commit/3380711d3713e1c275a331158d846b3862496977))
+* **oracle:** Oracle adapter ([80197c4](https://github.com/tessera-code/tessera/commit/80197c48e2478a56e58ae17a5d7c5bf9020510eb)), closes [#22](https://github.com/tessera-code/tessera/issues/22)
+* **postgres:** PostgreSQL adapter ([4970a1d](https://github.com/tessera-code/tessera/commit/4970a1d915888f58264a59fb251add29ea736839))
+* **postgres:** PostgreSQL adapter ([838869b](https://github.com/tessera-code/tessera/commit/838869b94611471a47ddaad3d8bdd6fef6416032)), closes [#6](https://github.com/tessera-code/tessera/issues/6)
+* **redis:** Redis adapter and key editor ([7fd28e7](https://github.com/tessera-code/tessera/commit/7fd28e7d66fc1fc23f28018e8fbadb221edf072d))
+* **redis:** Redis adapter and key editor ([f7f5155](https://github.com/tessera-code/tessera/commit/f7f51559e91fa390c872484beb322905bbf9484b)), closes [#23](https://github.com/tessera-code/tessera/issues/23)
+* **safety:** read-only enforcement and confirmation for destructive queries ([f213a91](https://github.com/tessera-code/tessera/commit/f213a91b41f03b6c0ae36fe5931aaa2219987f39))
+* **safety:** read-only enforcement and confirmation for destructive queries ([034ed09](https://github.com/tessera-code/tessera/commit/034ed0920d6d4740afb8092597ecc189b5fcc680)), closes [#12](https://github.com/tessera-code/tessera/issues/12)
+* **sqlite:** SQLite adapter ([519855e](https://github.com/tessera-code/tessera/commit/519855ede8657766938bf66ec358b21b4eb2bd3e))
+* **sqlite:** SQLite adapter ([1f83e6a](https://github.com/tessera-code/tessera/commit/1f83e6a7484e66afb24843d4c62515ed8fd5f2da)), closes [#14](https://github.com/tessera-code/tessera/issues/14)
+* **ssh:** SSH tunnels to databases behind a bastion host ([1a29c19](https://github.com/tessera-code/tessera/commit/1a29c191ee668d040fa3f8ee819b2356ebb2430d))
+* **ssh:** SSH tunnels to databases behind a bastion host ([cc67bfc](https://github.com/tessera-code/tessera/commit/cc67bfcb564523f17a9bcbd0a9681edecd245fe0))
+* **ui:** auto-update with progress, restart, and Stable/Beta channels ([f84d793](https://github.com/tessera-code/tessera/commit/f84d793c598724e09a829aa9d80319eac031d4f4))
+* **ui:** auto-update with progress, restart, and Stable/Beta channels ([aca1af9](https://github.com/tessera-code/tessera/commit/aca1af9b26a2bf147455ff41f0b0c24adaaeb14c)), closes [#20](https://github.com/tessera-code/tessera/issues/20)
+* **ui:** connection manager ([0380195](https://github.com/tessera-code/tessera/commit/03801959fa777f281761922c78d82447a9f9727b))
+* **ui:** connection manager ([941da57](https://github.com/tessera-code/tessera/commit/941da57c4ba8dd9486307ec0eae68ac1b99064cb)), closes [#7](https://github.com/tessera-code/tessera/issues/7)
+* **ui:** CSV export of tables, filtered views and query results ([5f2f448](https://github.com/tessera-code/tessera/commit/5f2f44825bbf96aa7fc69c0102453c3d7bb27399))
+* **ui:** CSV export of tables, filtered views and query results ([66de442](https://github.com/tessera-code/tessera/commit/66de442b7e9758aa821f5cfbdd3fd732b3e9d7ac))
+* **ui:** data grid with server-side sort and filter, and tabs ([2f54e5a](https://github.com/tessera-code/tessera/commit/2f54e5a48e9fd022a6b46c7479643bb96912381e))
+* **ui:** data grid with server-side sort and filter, and tabs ([4eb5868](https://github.com/tessera-code/tessera/commit/4eb5868d1d5c6e6736501ba70045559e4e636afa)), closes [#9](https://github.com/tessera-code/tessera/issues/9)
+* **ui:** document editor for document databases ([e37364f](https://github.com/tessera-code/tessera/commit/e37364fd34ab6e957211fb3936075d9241f6fa0d))
+* **ui:** document editor for document databases ([43d499a](https://github.com/tessera-code/tessera/commit/43d499a5c6b39a4140dcdf0225c21de75ffcfe58)), closes [#16](https://github.com/tessera-code/tessera/issues/16)
+* **ui:** object browser tree ([e233d67](https://github.com/tessera-code/tessera/commit/e233d674ccbeae7aa7c0ed44e98cbfca4a6ff835))
+* **ui:** object browser tree ([c73df65](https://github.com/tessera-code/tessera/commit/c73df65b65d77dee726789f9b55a570e8c0e40a5)), closes [#8](https://github.com/tessera-code/tessera/issues/8)
+* **ui:** query editor with results grid, autocomplete and history ([aaddbc4](https://github.com/tessera-code/tessera/commit/aaddbc414108f98279c37cbac4b1c93ad8963533))
+* **ui:** query editor with results grid, autocomplete and history ([3d93ad2](https://github.com/tessera-code/tessera/commit/3d93ad2ddd525c95ef7f63ef956eff54e1749590)), closes [#11](https://github.com/tessera-code/tessera/issues/11)
+* **ui:** staged record editing with preview and one-transaction apply ([0eab2df](https://github.com/tessera-code/tessera/commit/0eab2dfd10d856959589c9b8328e3db544cc001d))
+* **ui:** staged record editing with preview and one-transaction apply ([548290f](https://github.com/tessera-code/tessera/commit/548290ff0d95b776b1150d034d99278625115e9c)), closes [#10](https://github.com/tessera-code/tessera/issues/10)
+
+
+### Bug fixes
+
+* **desktop:** build the SQLite host as its own bundle ([fbdbc0a](https://github.com/tessera-code/tessera/commit/fbdbc0a539c8909594834c592f6953b672d49867))
+* **mssql:** keep temporary tables between query editor runs ([594d77c](https://github.com/tessera-code/tessera/commit/594d77c768d69ad4a0ec654201fbe7d3977eac39))
+* **mysql:** allow MySQL 8 sign-in without TLS only on this computer ([335053e](https://github.com/tessera-code/tessera/commit/335053ed19cde107bebd1350862c24fd435e3bf0))
+* **oracle:** stop cancelled PL/SQL, no row counts for DDL, leave out Thick binaries ([795628e](https://github.com/tessera-code/tessera/commit/795628effd8f55388c81453ad8a80eb2183e983b))
+* **redis:** keep a search result's score field when WITHSCORES isn't used ([a8b8d5f](https://github.com/tessera-code/tessera/commit/a8b8d5fd748f12b416ecfe7ff86ffb966eb2a07d))
+* **ssh:** keep ssh2's native add-ons out of the installers ([adf71be](https://github.com/tessera-code/tessera/commit/adf71be6b84fe6befa562a055cb30dba5b711dcd))
