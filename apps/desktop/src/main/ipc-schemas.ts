@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ChangeSet, ObjectRef, ReadOptions } from "@tessera/core";
+import type { ChangeSet, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
 import { connectionOptionsSchema, engineSchema } from "./storage/schema";
 
@@ -44,6 +44,27 @@ export const changeSetSchema = z
     inserts: z.array(recordSchema).max(10_000).optional(),
   })
   .refine((c) => (c.deletes?.length ?? 0) + (c.updates?.length ?? 0) + (c.inserts?.length ?? 0) > 0, "There are no changes to apply.") satisfies z.ZodType<ChangeSet>;
+
+/** The key editor's limits (see the Redis adapter's read.ts) with room to spare. */
+const text = z.string().max(16_000_000);
+const items = 100_000;
+const textMap = z.record(text, text).refine((m) => Object.keys(m).length <= items, "Too many fields.");
+export const keyInputSchema = z.strictObject({
+  name: z.string().min(1).max(100_000),
+  ttl: z.int().min(1).nullable().optional(),
+  data: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("string"), value: text }),
+    z.strictObject({ type: z.literal("hash"), value: textMap }),
+    z.strictObject({ type: z.literal("list"), value: z.array(text).max(items) }),
+    z.strictObject({ type: z.literal("set"), value: z.array(text).max(items) }),
+    z.strictObject({
+      type: z.literal("zset"),
+      value: z.record(text, z.union([z.number(), z.literal("inf"), z.literal("-inf")])).refine((m) => Object.keys(m).length <= items, "Too many members."),
+    }),
+    z.strictObject({ type: z.literal("stream"), value: z.array(z.strictObject({ id: z.string().max(100), fields: textMap })).max(items) }),
+  ]),
+}) satisfies z.ZodType<KeyInput>;
+export const optionalRecordKeySchema = recordKeySchema.optional();
 
 export const runQueryOptionsSchema = z.strictObject({ confirmed: z.boolean().optional() }).optional();
 

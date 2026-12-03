@@ -343,6 +343,42 @@ export function defineAdapterContract(
       });
     });
 
+    describe("key editing", () => {
+      const has = () => adapter.capabilities.keyEditing === true;
+
+      it("offers the key methods exactly when it declares keyEditing", () => {
+        for (const method of [adapter.getKey, adapter.putKey]) expect(typeof method === "function").toBe(has());
+      });
+
+      it("reads a whole key, and reports a missing one as not-found", async (ctx) => {
+        if (!has()) return ctx.skip();
+        const entry = await adapter.getKey!(target(), { [key()]: 5 });
+        expect(entry.data).toMatchObject({ value: { name: "name-005" } });
+        await expectCode(adapter.getKey!(target(), { [key()]: 99_999 }), "not-found");
+      });
+
+      it("creates a key of another type with an expiry, and refuses one that exists", async (ctx) => {
+        if (!has()) return ctx.skip();
+        // Row 5's full name, with 2000 for its id.
+        const name = `${(await adapter.getKey!(target(), { [key()]: 5 })).name.slice(0, -1)}2000`;
+        expect(await adapter.putKey!(target(), undefined, { name, ttl: 600, data: { type: "list", value: ["a", "b"] } })).toEqual({ [key()]: 2000 });
+        const created = await adapter.getKey!(target(), { [key()]: 2000 });
+        expect(created.data).toEqual({ type: "list", value: ["a", "b"] });
+        expect(created.ttl).toBeGreaterThan(590);
+        await expectCode(adapter.putKey!(target(), undefined, { name, data: { type: "string", value: "x" } }), "constraint-violation");
+      });
+
+      it("replaces a key's value, keeping its expiry unless given", async (ctx) => {
+        if (!has()) return ctx.skip();
+        const { name } = await adapter.getKey!(target(), { [key()]: 5 });
+        await adapter.putKey!(target(), { [key()]: 5 }, { name, ttl: 600, data: { type: "hash", value: { name: "edited" } } });
+        await adapter.putKey!(target(), { [key()]: 5 }, { name, data: { type: "hash", value: { name: "edited again" } } });
+        const entry = await adapter.getKey!(target(), { [key()]: 5 });
+        expect(entry.data).toEqual({ type: "hash", value: { name: "edited again" } });
+        expect(entry.ttl).toBeGreaterThan(590);
+      });
+    });
+
     describe("queries", () => {
       it("runs a query and returns its rows and fields", async () => {
         const result = await adapter.runQuery(fixture.queries.selectAll);

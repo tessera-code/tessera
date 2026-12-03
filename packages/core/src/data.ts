@@ -89,6 +89,8 @@ export interface StatementResult {
   affected?: number;
   /** True when the statement returned more rows than the adapter keeps; `records` holds the first ones. */
   truncated?: boolean;
+  /** A short remark shown with the result, e.g. SCAN's next cursor. */
+  note?: string;
 }
 
 /**

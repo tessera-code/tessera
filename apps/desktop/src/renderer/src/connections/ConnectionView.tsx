@@ -146,7 +146,7 @@ function Workspace({
         selected={active?.kind === "object" ? active.target : null}
         onOpen={(target, view) => setState((s) => openTab(s, target, view))}
         onOpenQuery={
-          ["sql", "mongo"].includes(engine?.capabilities.queryLanguage ?? "sql") ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
+          ["sql", "mongo", "redis"].includes(engine?.capabilities.queryLanguage ?? "sql") ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
         }
         onCopy={copy}
       />
@@ -174,6 +174,7 @@ function Workspace({
                 readOnly={connection.readOnly}
                 transactional={engine?.capabilities.transactions ?? false}
                 documents={engine?.capabilities.documentEditing ?? false}
+                keys={engine?.capabilities.keyEditing ?? false}
                 onDirtyChange={(n) => setDirty((d) => (d[tab.id] === n ? d : { ...d, [tab.id]: n }))}
               />
             ) : (

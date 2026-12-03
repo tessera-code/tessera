@@ -1,0 +1,20 @@
+{
+  "name": "@tessera/adapter-redis",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Redis adapter for Tessera, using ioredis.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/core": "workspace:*",
+    "ioredis": "6.1.0"
+  }
+}

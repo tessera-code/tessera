@@ -23,7 +23,8 @@ describe("query helpers", () => {
     expect(selectStatement({ path: ["shop", "public", "orders"], kind: "table" }, "postgres", pgCaps)).toBe("SELECT *\nFROM orders\nLIMIT 100;\n");
     expect(qualifiedName({ path: ["shop", "Sales", "Orders"], kind: "table" }, "postgres", pgCaps)).toBe('"Sales"."Orders"');
     expect(qualifiedName({ path: ["demo", "customers"], kind: "table" }, "memory", memCaps)).toBe("demo.customers");
-    expect(selectStatement({ path: ["0", "user:*"], kind: "keyPattern" }, "redis", { ...pgCaps, queryLanguage: "redis" })).toBe("");
+    expect(selectStatement({ path: ["db2", "user:*"], kind: "keyPattern" }, "redis", { ...pgCaps, queryLanguage: "redis" })).toBe("SELECT 2\nSCAN 0 MATCH user:* COUNT 1000\n");
+    expect(selectStatement({ path: ["db0", "my key:*"], kind: "keyPattern" }, "redis", { ...pgCaps, queryLanguage: "redis" })).toBe('SELECT 0\nSCAN 0 MATCH "my key:*" COUNT 1000\n');
   });
 
   it("finds the tables a statement uses, by name and alias", () => {

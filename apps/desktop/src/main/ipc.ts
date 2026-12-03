@@ -12,7 +12,9 @@ import {
   connectionTestInputSchema,
   dataRecordSchema,
   filePickerOptionsSchema,
+  keyInputSchema,
   objectRefSchema,
+  optionalRecordKeySchema,
   optionalRequestIdSchema,
   queryTextSchema,
   readOptionsSchema,
@@ -138,6 +140,10 @@ export function registerIpc({ connections, sessions, registry, updates }: IpcDep
   );
   handle(IpcChannel.dbInsertDocument, [id, objectRefSchema, dataRecordSchema], (connectionId, target, document) =>
     sessions.insertDocument(connectionId, target, document),
+  );
+  handle(IpcChannel.dbGetKey, [id, objectRefSchema, recordKeySchema], (connectionId, target, key) => sessions.getKey(connectionId, target, key));
+  handle(IpcChannel.dbPutKey, [id, objectRefSchema, optionalRecordKeySchema, keyInputSchema], (connectionId, target, key, entry) =>
+    sessions.putKey(connectionId, target, key, entry),
   );
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
 }

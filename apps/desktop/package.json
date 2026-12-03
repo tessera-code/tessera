@@ -37,6 +37,7 @@
     "@tessera/adapter-mysql": "workspace:*",
     "@tessera/adapter-oracle": "workspace:*",
     "@tessera/adapter-postgres": "workspace:*",
+    "@tessera/adapter-redis": "workspace:*",
     "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*",
     "electron-updater": "^6.8.11",

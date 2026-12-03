@@ -6,6 +6,7 @@ import mssqlAdapter from "@tessera/adapter-mssql";
 import mysqlAdapter from "@tessera/adapter-mysql";
 import oracleAdapter from "@tessera/adapter-oracle";
 import postgresAdapter from "@tessera/adapter-postgres";
+import redisAdapter from "@tessera/adapter-redis";
 import { sqliteAdapterFactory } from "@tessera/adapter-sqlite";
 import type { EngineInfo } from "../../shared/ipc";
 
@@ -48,7 +49,8 @@ export function createRegistry({ dev }: { dev: boolean }): AdapterRegistry {
     .register(sqliteAdapterFactory(join(__dirname, "sqlite-host.js")))
     .register(mongoAdapter)
     .register(mssqlAdapter)
-    .register(oracleAdapter);
+    .register(oracleAdapter)
+    .register(redisAdapter);
   if (dev) registry.register(memoryAdapter);
   return registry;
 }
