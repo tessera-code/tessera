@@ -11,6 +11,7 @@ import {
   type ChangeSet,
   type ChangeSetResult,
   type ConnectionConfig,
+  type ConnectOptions,
   type DatabaseAdapter,
   type DataRecord,
   type FieldInfo,
@@ -28,7 +29,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { mapOracleError, type ErrorContext } from "./errors.js";
-import { connectionFields, parseSettings, walletFolder, type OracleSettings } from "./options.js";
+import { connectionFields, parseSettings, tunnelConnectString, tunnelTarget, walletFolder, type OracleSettings } from "./options.js";
 import {
   assertColumns,
   binds,
@@ -127,8 +128,9 @@ export class OracleAdapter implements DatabaseAdapter {
   readonly capabilities = capabilities;
   private state: State | undefined;
 
-  async connect(config: ConnectionConfig, secret?: string): Promise<void> {
+  async connect(config: ConnectionConfig, secret?: string, options?: ConnectOptions): Promise<void> {
     const settings = parseSettings(config);
+    if (options?.via) settings.connectString = tunnelConnectString(settings, options.via);
     const ctx = context(settings, "connect");
     const wallet = settings.wallet ? await walletFolder(settings.wallet) : undefined;
     const attributes: oracledb.ConnectionAttributes = {
@@ -542,6 +544,7 @@ const factory: AdapterFactory = {
   capabilities,
   connectionFields,
   usesPassword: true,
+  tunnelTarget,
   create: () => new OracleAdapter(),
 };
 export default factory;

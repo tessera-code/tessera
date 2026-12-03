@@ -251,6 +251,9 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))
+      '@tessera/ssh':
+        specifier: workspace:*
+        version: link:../../packages/ssh
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -356,6 +359,19 @@ importers:
 
   packages/core: {}
 
+  packages/ssh:
+    dependencies:
+      '@tessera/core':
+        specifier: workspace:*
+        version: link:../core
+      ssh2:
+        specifier: 1.17.0
+        version: 1.17.0
+    devDependencies:
+      '@types/ssh2':
+        specifier: 1.15.6
+        version: 1.15.6
+
   tests/integration:
     dependencies:
       '@tessera/adapter-memory':
@@ -385,7 +401,16 @@ importers:
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@tessera/ssh':
+        specifier: workspace:*
+        version: link:../../packages/ssh
+      ssh2:
+        specifier: 1.17.0
+        version: 1.17.0
     devDependencies:
+      '@types/ssh2':
+        specifier: 1.15.6
+        version: 1.15.6
       testcontainers:
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)

@@ -12,7 +12,9 @@ const CLOSED: ConnectionStatus = { state: "closed" };
 
 /** Any thrown value as an error the UI can show. */
 export function toIpcError(err: unknown): IpcError {
-  if (err instanceof ApiError) return { code: err.code, message: err.message, ...(err.detail ? { detail: err.detail } : {}) };
+  if (err instanceof ApiError) {
+    return { code: err.code, message: err.message, ...(err.detail ? { detail: err.detail } : {}), ...(err.hostKey ? { hostKey: err.hostKey } : {}) };
+  }
   return { code: "internal", message: err instanceof Error ? err.message : String(err) };
 }
 
@@ -88,10 +90,10 @@ export function useConnections() {
 
   /** Opens a session. Failures are recorded in the status and rethrown. */
   const open = useCallback(
-    async (id: string, password?: string) => {
+    async (id: string, password?: string, sshPassword?: string) => {
       setStatus(id, { state: "connecting" });
       try {
-        const session = await api.db.open(id, password);
+        const session = await api.db.open(id, password, sshPassword);
         setStatus(id, { state: "connected", session });
         return session;
       } catch (err) {

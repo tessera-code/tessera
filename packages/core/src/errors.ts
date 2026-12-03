@@ -13,6 +13,10 @@ export const ERROR_CODES = [
   "query-failed",
   "constraint-violation",
   "unsupported",
+  // SSH tunnels: the SSH server refused the login, or its host key isn't trusted yet (see `hostKey`)
+  "ssh-auth-failed",
+  "host-key-unknown",
+  "host-key-changed",
   // Tessera itself
   "read-only",
   "confirmation-required",
@@ -29,9 +33,21 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return (ERROR_CODES as readonly unknown[]).includes(value);
 }
 
+/** An SSH server's host key, as shown to the user to decide whether to trust it. */
+export interface HostKeyInfo {
+  host: string;
+  port: number;
+  /** The key's algorithm, e.g. ssh-ed25519. */
+  type: string;
+  /** As OpenSSH prints it: SHA256:<base64>. */
+  fingerprint: string;
+}
+
 export interface TesseraErrorOptions {
   /** The driver's own message, for a "details" section. Never contains secrets. */
   detail?: string;
+  /** For `host-key-unknown` and `host-key-changed`: the key the server offered. */
+  hostKey?: HostKeyInfo;
   cause?: unknown;
 }
 
@@ -41,6 +57,7 @@ export interface TesseraErrorOptions {
  */
 export class TesseraError extends Error {
   readonly detail: string | undefined;
+  readonly hostKey: HostKeyInfo | undefined;
 
   constructor(
     readonly code: ErrorCode,
@@ -50,6 +67,7 @@ export class TesseraError extends Error {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "TesseraError";
     this.detail = options.detail;
+    this.hostKey = options.hostKey;
   }
 }
 

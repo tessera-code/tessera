@@ -27,12 +27,13 @@ export class AdapterRegistry {
   }
 
   list(): EngineInfo[] {
-    return [...this.factories.values()].map(({ engine, displayName, capabilities, connectionFields, usesPassword }) => ({
+    return [...this.factories.values()].map(({ engine, displayName, capabilities, connectionFields, usesPassword, tunnelTarget }) => ({
       engine,
       displayName,
       capabilities,
       connectionFields,
       usesPassword,
+      supportsSsh: tunnelTarget !== undefined,
     }));
   }
 }

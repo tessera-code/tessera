@@ -1,10 +1,11 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
-import type { ConnectionField } from "@tessera/core";
+import type { ConnectionField, HostKeyInfo } from "@tessera/core";
 import type { ConnectionSummary, EngineInfo, IpcError } from "../../../shared/ipc";
 import { api } from "../api";
 import { Button, Spinner } from "../components/ui";
+import { HostKeyDialog, isHostKeyError } from "./dialogs";
 import { EngineBadge } from "./EngineBadge";
-import { COLOR_TAGS, fileTitle, initialForm, initialValues, toTestInput, validate, type FormErrors, type FormState } from "./form-model";
+import { COLOR_TAGS, fileTitle, initialForm, initialValues, sshFields, toTestInput, validate, type FormErrors, type FormState } from "./form-model";
 import { toIpcError } from "./useConnections";
 
 export interface ConnectionFormProps {
@@ -25,6 +26,7 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
   const [test, setTest] = useState<TestState>({ state: "idle" });
   const [submitting, setSubmitting] = useState<"save" | "connect" | null>(null);
   const [submitError, setSubmitError] = useState<IpcError | null>(null);
+  const [hostKeyError, setHostKeyError] = useState<(IpcError & { hostKey: HostKeyInfo }) | null>(null);
   const engine = useMemo(() => engines.find((e) => e.engine === form.engine) ?? firstEngine, [engines, form.engine, firstEngine]);
   const id = useId();
 
@@ -37,6 +39,11 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
     change((f) => ({ values: { ...f.values, [key]: value } }));
     if (errors[key]) setErrors(({ [key]: _, ...rest }) => rest);
   };
+  const setSshValue = (key: string, value: string | boolean) => {
+    change((f) => ({ ssh: { ...f.ssh, values: { ...f.ssh.values, [key]: value } } }));
+    if (errors[`ssh.${key}`]) setErrors(({ [`ssh.${key}`]: _, ...rest }) => rest);
+  };
+  const changeSsh = (patch: Partial<FormState["ssh"]>) => change((f) => ({ ssh: { ...f.ssh, ...patch } }));
   const changeEngine = (next: EngineInfo) => {
     const options = existing?.engine === next.engine ? existing.options : {};
     change({ engine: next.engine, values: initialValues(next.connectionFields, options) });
@@ -52,7 +59,9 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
       const { durationMs } = await api.db.testConnection(toTestInput(form, engine, existing));
       setTest({ state: "ok", durationMs });
     } catch (err) {
-      setTest({ state: "failed", error: toIpcError(err) });
+      const error = toIpcError(err);
+      setTest({ state: "failed", error });
+      if (isHostKeyError(error)) setHostKeyError(error);
     }
   };
 
@@ -77,6 +86,10 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
 
   const busy = submitting !== null;
   const passwordSaved = existing?.hasPassword === true && existing.engine === engine.engine;
+  const sshAuth = String(form.ssh.values["auth"]);
+  const sshFieldList = sshFields(sshAuth);
+  const sshPasswordSaved = existing?.hasSshPassword === true && (existing.ssh?.privateKeyPath !== undefined) === (sshAuth === "key");
+  const sshSecretName = sshAuth === "key" ? "passphrase" : "password";
 
   return (
     <form
@@ -181,6 +194,68 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
           </Field>
         )}
 
+        {engine.supportsSsh && (
+          <fieldset className="space-y-5 rounded-md border border-border px-4 pb-4 pt-2">
+            <legend className="px-1 text-sm font-medium">SSH tunnel</legend>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 accent-accent" checked={form.ssh.enabled} onChange={(e) => changeSsh({ enabled: e.target.checked })} />
+              <span>
+                Connect through an SSH server
+                <span className="block text-xs text-muted">
+                  For databases reached through a bastion host. The database host and port above are then as the SSH server sees them.
+                </span>
+              </span>
+            </label>
+            {form.ssh.enabled && (
+              <>
+                <div className="grid grid-cols-6 gap-x-3 gap-y-5">
+                  {sshFieldList.map((field) => (
+                    <div key={field.key} className={fieldSpan(field, sshFieldList)}>
+                      <EngineField
+                        id={`${id}-ssh.${field.key}`}
+                        field={field}
+                        value={form.ssh.values[field.key] ?? ""}
+                        error={errors[`ssh.${field.key}`]}
+                        onChange={(v) => setSshValue(field.key, v)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <Field id={`${id}-ssh-password`} label={sshAuth === "key" ? "Key passphrase" : "SSH password"}>
+                  <input
+                    id={`${id}-ssh-password`}
+                    type="password"
+                    autoComplete="off"
+                    value={form.ssh.password}
+                    placeholder={
+                      sshPasswordSaved && form.ssh.savePassword ? "Saved. Type a new one to replace it." : sshAuth === "key" ? "Leave empty if the key has none" : ""
+                    }
+                    onChange={(e) => changeSsh({ password: e.target.value })}
+                    className={inputClass()}
+                  />
+                  <label className="mt-2 flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 accent-accent"
+                      checked={form.ssh.savePassword}
+                      disabled={!canSavePasswords}
+                      onChange={(e) => changeSsh({ savePassword: e.target.checked })}
+                    />
+                    <span>
+                      Save {sshSecretName} in the system keychain
+                      {!form.ssh.savePassword && (
+                        <span className="block text-xs text-muted">
+                          {sshPasswordSaved ? `The saved ${sshSecretName} will be forgotten. ` : ""}Tessera asks for it when you connect, if it's needed.
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                </Field>
+              </>
+            )}
+          </fieldset>
+        )}
+
         <div className="space-y-2">
           <span className="text-sm font-medium">Colour tag</span>
           <div role="radiogroup" aria-label="Colour tag" className="flex flex-wrap gap-2">
@@ -252,6 +327,17 @@ export function ConnectionForm({ engines, existing, canSavePasswords, onSubmit, 
           Save and connect
         </Button>
       </div>
+      {hostKeyError && (
+        <HostKeyDialog
+          error={hostKeyError}
+          onClose={() => setHostKeyError(null)}
+          onTrust={async () => {
+            await api.ssh.trustHostKey(hostKeyError.hostKey);
+            setHostKeyError(null);
+            await runTest();
+          }}
+        />
+      )}
     </form>
   );
 }

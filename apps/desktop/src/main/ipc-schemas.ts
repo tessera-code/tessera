@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { ChangeSet, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
+import type { ChangeSet, HostKeyInfo, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
-import { connectionOptionsSchema, engineSchema } from "./storage/schema";
+import { connectionOptionsSchema, engineSchema, sshSettingsSchema } from "./storage/schema";
 
 // Limits keep a buggy or compromised renderer from sending absurd payloads.
 const name = z.string().max(1000);
@@ -75,7 +75,16 @@ export const connectionTestInputSchema = z.strictObject({
   engine: engineSchema,
   options: connectionOptionsSchema,
   password: passwordSchema.optional(),
+  ssh: sshSettingsSchema.optional(),
+  sshPassword: passwordSchema.optional(),
 });
+
+export const hostKeyInfoSchema = z.strictObject({
+  host: z.string().min(1).max(255),
+  port: z.int().min(1).max(65535),
+  type: z.string().max(100),
+  fingerprint: z.string().max(200),
+}) satisfies z.ZodType<HostKeyInfo>;
 
 export const filePickerOptionsSchema = z.strictObject({
   title: z.string().max(200).optional(),

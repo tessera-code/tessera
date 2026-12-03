@@ -73,9 +73,13 @@ macOS builds run on `main` only, because macOS runners are scarce.
    Implement `analyzeQuery` (SQL adapters can use `analyzeSql` from core): it keeps read-only
    connections read-only and makes destructive statements ask first. Where the engine has
    read-only sessions, open them for read-only connections too.
-5. Add a setup file for the shared contract test suite, which runs against a real database
+5. Network engines should work through SSH tunnels: add `tunnelTarget` to the factory (the one
+   host and port the settings connect to), and in `connect`, open the socket to
+   `options.via` when it's given, while still checking TLS certificates against the server's
+   own host name.
+6. Add a setup file for the shared contract test suite, which runs against a real database
    in Docker (or, for engines without a server such as SQLite, a temporary file). See [tests/integration](tests/integration/README.md).
-6. Register the adapter in `apps/desktop/src/main/adapters/registry.ts`. Add the adapter package
+7. Register the adapter in `apps/desktop/src/main/adapters/registry.ts`. Add the adapter package
    **and its database driver** (e.g. `pg`) to the desktop app's dependencies: the build bundles
    `@tessera/*` source but keeps drivers as regular modules, and the packaged app only ships the
    desktop app's dependencies.

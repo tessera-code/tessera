@@ -22,6 +22,7 @@ apps/
 packages/
   core/               Shared types and the DatabaseAdapter contract
   adapters/<engine>/  One package per database, depending only on core
+  ssh/                SSH tunnels to databases behind a bastion host
 ```
 
 **Rules**

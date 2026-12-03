@@ -10,6 +10,7 @@ import {
   type AdapterFactory,
   type ChangeSet,
   type ConnectionConfig,
+  type ConnectOptions,
   type DatabaseAdapter,
   type DataRecord,
   type FieldInfo,
@@ -28,7 +29,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { mapMongoError, type ErrorContext } from "./errors.js";
-import { clientConfig, connectionFields, describeServer, parseSettings, type MongoSettings } from "./options.js";
+import { clientConfig, connectionFields, describeServer, parseSettings, serverOf, type MongoSettings } from "./options.js";
 import { RAW_BSON, runStatement, type ShellSession } from "./shell.js";
 import { shellLiteral } from "./preview.js";
 import { fromDocumentJson, keepNumberTypes, sameId, toDocumentJson } from "./documents.js";
@@ -90,8 +91,8 @@ export class MongoAdapter implements DatabaseAdapter {
   readonly capabilities = capabilities;
   private state: State | undefined;
 
-  async connect(config: ConnectionConfig, secret?: string): Promise<void> {
-    const settings = parseSettings(config);
+  async connect(config: ConnectionConfig, secret?: string, connect?: ConnectOptions): Promise<void> {
+    const settings = { ...parseSettings(config), ...(connect?.via ? { via: connect.via } : {}) };
     const { url, options } = clientConfig(settings, secret);
     const client = new MongoClient(url, options);
     const ctx = context(settings, "connect", options.tls);
@@ -406,6 +407,7 @@ const factory: AdapterFactory = {
   capabilities,
   connectionFields,
   usesPassword: true,
+  tunnelTarget: (config) => serverOf(parseSettings(config)),
   create: () => new MongoAdapter(),
 };
 export default factory;

@@ -62,4 +62,8 @@ To run against a server you already have instead of a container, set
 `TESSERA_TEST_MONGODB_URL`, `TESSERA_TEST_MSSQL_URL`, `TESSERA_TEST_ORACLE_URL` or `TESSERA_TEST_REDIS_URL` (see `src/servers/`). The tests create and drop their own tables (on Redis, only keys starting with `tessera_`, in databases 0 and 1; the contract's
 `FT.SEARCH` needs Redis 8 or the query engine module).
 
+[`adapters/ssh-tunnel.test.ts`](adapters/ssh-tunnel.test.ts) always uses containers: Postgres on a
+Docker network with no published port, and an OpenSSH bastion
+([`src/servers/bastion.ts`](src/servers/bastion.ts)) as the only way in.
+
 Add the adapter package to this package's `dependencies`.

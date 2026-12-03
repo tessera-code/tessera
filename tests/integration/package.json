@@ -18,9 +18,12 @@
     "@tessera/adapter-postgres": "workspace:*",
     "@tessera/adapter-redis": "workspace:*",
     "@tessera/adapter-sqlite": "workspace:*",
-    "@tessera/core": "workspace:*"
+    "@tessera/core": "workspace:*",
+    "@tessera/ssh": "workspace:*",
+    "ssh2": "1.17.0"
   },
   "devDependencies": {
+    "@types/ssh2": "1.15.6",
     "testcontainers": "^12.2.2"
   }
 }

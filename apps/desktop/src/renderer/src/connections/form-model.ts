@@ -5,6 +5,7 @@ import type {
   ConnectionSummary,
   ConnectionTestInput,
   EngineInfo,
+  SshSettings,
 } from "../../../shared/ipc";
 
 /**
@@ -36,6 +37,48 @@ export interface FormState {
   savePassword: boolean;
   readOnly: boolean;
   color: string | null;
+  ssh: SshForm;
+}
+
+/** The SSH tunnel part of the form (engines with `supportsSsh`). */
+export interface SshForm {
+  enabled: boolean;
+  /** host, port, username, auth ("password" or "key") and keyPath, as for SSH_FIELDS. */
+  values: FieldValues;
+  /** The SSH password, or the key's passphrase. Empty means "keep the saved one" when editing. */
+  password: string;
+  savePassword: boolean;
+}
+
+/** The SSH settings' fields; their errors are keyed "ssh.<key>". */
+export function sshFields(auth: string): ConnectionField[] {
+  return [
+    { key: "host", kind: "text", label: "SSH host", placeholder: "bastion.example.com", required: true },
+    { key: "port", kind: "number", label: "Port", placeholder: "22", min: 1, max: 65535 },
+    { key: "username", kind: "text", label: "SSH user", required: true },
+    {
+      key: "auth",
+      kind: "select",
+      label: "Log in with",
+      choices: [
+        { value: "key", label: "Private key file" },
+        { value: "password", label: "Password" },
+      ],
+    },
+    ...(auth === "key"
+      ? [
+          {
+            key: "keyPath",
+            kind: "file",
+            label: "Private key",
+            required: true,
+            placeholder: "e.g. ~/.ssh/id_ed25519",
+            help: "An OpenSSH, PEM or PuTTY (.ppk) private key: not the .pub file.",
+            filters: [{ name: "All files", extensions: ["*"] }],
+          } satisfies ConnectionField,
+        ]
+      : []),
+  ];
 }
 
 export type FormErrors = Partial<Record<string, string>>;
@@ -56,6 +99,23 @@ export function initialForm({ engine, existing, canSavePasswords }: FormContext)
     savePassword: canSavePasswords && (existing ? existing.hasPassword : true),
     readOnly: existing?.readOnly ?? false,
     color: existing?.color ?? null,
+    ssh: initialSsh(existing, canSavePasswords),
+  };
+}
+
+function initialSsh(existing: ConnectionSummary | undefined, canSavePasswords: boolean): SshForm {
+  const saved = existing?.ssh;
+  return {
+    enabled: saved !== undefined,
+    values: {
+      host: saved?.host ?? "",
+      port: saved && saved.port !== 22 ? String(saved.port) : "",
+      username: saved?.username ?? "",
+      auth: saved && !saved.privateKeyPath ? "password" : "key",
+      keyPath: saved?.privateKeyPath ?? "",
+    },
+    password: "",
+    savePassword: canSavePasswords && (saved ? existing?.hasSshPassword === true : true),
   };
 }
 
@@ -72,8 +132,17 @@ export function initialValues(fields: ConnectionField[], options: ConnectionInpu
 export function validate(form: FormState, engine: EngineInfo): FormErrors {
   const errors: FormErrors = {};
   if (!form.name.trim()) errors["name"] = "Give the connection a name.";
-  for (const field of engine.connectionFields) {
-    const value = form.values[field.key];
+  Object.assign(errors, fieldErrors(engine.connectionFields, form.values));
+  if (engine.supportsSsh && form.ssh.enabled) {
+    for (const [key, message] of Object.entries(fieldErrors(sshFields(String(form.ssh.values["auth"])), form.ssh.values))) errors[`ssh.${key}`] = message;
+  }
+  return errors;
+}
+
+function fieldErrors(fields: ConnectionField[], values: FieldValues): FormErrors {
+  const errors: FormErrors = {};
+  for (const field of fields) {
+    const value = values[field.key];
     if (field.kind === "boolean" || typeof value !== "string") continue;
     const text = value.trim();
     if (!text) {
@@ -117,7 +186,22 @@ export function toOptions(form: FormState, engine: EngineInfo): ConnectionInput[
   return options;
 }
 
+/** The form's SSH settings, when the connection goes through an SSH server. */
+export function toSsh(form: FormState, engine: EngineInfo): SshSettings | undefined {
+  if (!engine.supportsSsh || !form.ssh.enabled) return undefined;
+  const v = form.ssh.values;
+  const text = (key: string) => (typeof v[key] === "string" ? (v[key] as string).trim() : "");
+  const keyPath = text("keyPath");
+  return {
+    host: text("host"),
+    port: text("port") ? Number(text("port")) : 22,
+    username: text("username"),
+    ...(v["auth"] === "key" && keyPath ? { privateKeyPath: keyPath } : {}),
+  };
+}
+
 export function toInput(form: FormState, engine: EngineInfo): ConnectionInput {
+  const ssh = toSsh(form, engine);
   return {
     name: form.name.trim(),
     engine: engine.engine,
@@ -125,7 +209,20 @@ export function toInput(form: FormState, engine: EngineInfo): ConnectionInput {
     readOnly: form.readOnly,
     ...(form.color ? { color: form.color } : {}),
     ...(engine.usesPassword && form.savePassword && form.password ? { password: form.password } : {}),
+    ...(ssh ? { ssh } : {}),
+    ...(ssh && form.ssh.savePassword && form.ssh.password ? { sshPassword: form.ssh.password } : {}),
   };
+}
+
+/** Whether the saved SSH password still applies: it's kept, and the login method didn't change (a password isn't a passphrase). */
+function keepsSshPassword(form: FormState, existing: ConnectionSummary | undefined, ssh: SshSettings | undefined): boolean {
+  return (
+    ssh !== undefined &&
+    existing?.ssh !== undefined &&
+    existing.hasSshPassword &&
+    form.ssh.savePassword &&
+    (existing.ssh.privateKeyPath === undefined) === (ssh.privateKeyPath === undefined)
+  );
 }
 
 export function toPatch(form: FormState, engine: EngineInfo, existing: ConnectionSummary): ConnectionPatch {
@@ -141,15 +238,30 @@ export function toPatch(form: FormState, engine: EngineInfo, existing: Connectio
   } else if (form.password) {
     patch.password = form.password;
   }
+  const ssh = toSsh(form, engine);
+  if (ssh) {
+    patch.ssh = ssh;
+    if (form.ssh.savePassword && form.ssh.password) patch.sshPassword = form.ssh.password;
+    else if (existing.hasSshPassword && !keepsSshPassword(form, existing, ssh)) patch.sshPassword = null;
+  } else if (existing.ssh) {
+    patch.ssh = null;
+  }
   return patch;
 }
 
 /** What "Test connection" sends: the typed password, else the saved one (via the connection id). */
 export function toTestInput(form: FormState, engine: EngineInfo, existing?: ConnectionSummary): ConnectionTestInput {
   const input: ConnectionTestInput = { engine: engine.engine, options: toOptions(form, engine) };
-  if (!engine.usesPassword) return input;
-  if (form.password) input.password = form.password;
-  else if (existing?.hasPassword && form.savePassword) input.connectionId = existing.id;
+  if (engine.usesPassword) {
+    if (form.password) input.password = form.password;
+    else if (existing?.hasPassword && form.savePassword) input.connectionId = existing.id;
+  }
+  const ssh = toSsh(form, engine);
+  if (ssh) {
+    input.ssh = ssh;
+    if (form.ssh.password) input.sshPassword = form.ssh.password;
+    else if (existing && keepsSshPassword(form, existing, ssh)) input.connectionId = existing.id;
+  }
   return input;
 }
 
@@ -161,8 +273,18 @@ export function unsavedPassword(form: FormState, engine: EngineInfo): string | u
   return engine.usesPassword && !form.savePassword && form.password ? form.password : undefined;
 }
 
+/** The same for the SSH password or key passphrase. */
+export function unsavedSshPassword(form: FormState, engine: EngineInfo): string | undefined {
+  return toSsh(form, engine) && !form.ssh.savePassword && form.ssh.password ? form.ssh.password : undefined;
+}
+
 /** A one-line description of where a connection points, e.g. "postgres@db.example.com:5432/app". */
-export function connectionSubtitle(connection: Pick<ConnectionSummary, "options">, engine?: EngineInfo): string {
+export function connectionSubtitle(connection: Pick<ConnectionSummary, "options" | "ssh">, engine?: EngineInfo): string {
+  const where = destination(connection, engine);
+  return connection.ssh ? `${where} · via ${connection.ssh.host}` : where;
+}
+
+function destination(connection: Pick<ConnectionSummary, "options">, engine?: EngineInfo): string {
   const o = connection.options;
   const text = (key: string) => (typeof o[key] === "string" || typeof o[key] === "number" ? String(o[key]) : "");
   const host = text("host");
@@ -195,7 +317,8 @@ export function fileTitle(path: string): string {
  * recolouring don't.
  */
 export function changesConnection(existing: ConnectionSummary, patch: ConnectionPatch): boolean {
-  if (patch.password !== undefined) return true;
+  if (patch.password !== undefined || patch.sshPassword !== undefined) return true;
+  if (patch.ssh !== undefined && JSON.stringify(patch.ssh) !== JSON.stringify(existing.ssh ?? null)) return true;
   if (patch.engine !== undefined && patch.engine !== existing.engine) return true;
   if (patch.readOnly !== undefined && patch.readOnly !== existing.readOnly) return true;
   return patch.options !== undefined && JSON.stringify(patch.options) !== JSON.stringify(existing.options);

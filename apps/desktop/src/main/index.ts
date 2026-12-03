@@ -4,7 +4,9 @@ import { createRegistry } from "./adapters/registry";
 import { ConnectionService } from "./connections/connection-service";
 import { registerIpc } from "./ipc";
 import { SessionManager } from "./sessions/session-manager";
+import { sshTunnels } from "./sessions/tunnels";
 import { electronCipher } from "./storage/electron-cipher";
+import { KnownHosts } from "./storage/known-hosts";
 import { SecretStore } from "./storage/secret-store";
 import { SettingsStore } from "./storage/settings-store";
 import electronUpdater from "electron-updater";
@@ -60,15 +62,17 @@ function createWindow(): void {
 }
 
 /** Loads saved settings and passwords from the user's data folder. */
-async function openStores(): Promise<{ connections: ConnectionService; settings: SettingsStore }> {
+async function openStores(): Promise<{ connections: ConnectionService; settings: SettingsStore; knownHosts: KnownHosts }> {
   const dir = app.getPath("userData");
-  const [settings, secrets] = await Promise.all([
+  const [settings, secrets, knownHosts] = await Promise.all([
     SettingsStore.open({ dir }),
     SecretStore.open({ dir, cipher: electronCipher }),
+    KnownHosts.open({ dir }),
   ]);
+  if (knownHosts.warning) console.warn(knownHosts.warning);
   const connections = new ConnectionService(settings, secrets);
   await connections.pruneSecrets();
-  return { connections, settings };
+  return { connections, settings, knownHosts };
 }
 
 /** Updates from GitHub Releases, reported to every window. */
@@ -114,8 +118,9 @@ function closeSessionsOnQuit(sessions: SessionManager): void {
 void app.whenReady().then(async () => {
   let connections: ConnectionService;
   let settings: SettingsStore;
+  let knownHosts: KnownHosts;
   try {
-    ({ connections, settings } = await openStores());
+    ({ connections, settings, knownHosts } = await openStores());
   } catch (err) {
     dialog.showErrorBox(
       "Tessera can't start",
@@ -126,9 +131,9 @@ void app.whenReady().then(async () => {
   }
 
   const registry = createRegistry({ dev: !app.isPackaged });
-  const sessions = new SessionManager({ registry, connections });
+  const sessions = new SessionManager({ registry, connections, tunnels: sshTunnels(knownHosts) });
   const updates = createUpdates(settings);
-  registerIpc({ connections, sessions, registry, updates });
+  registerIpc({ connections, sessions, registry, updates, knownHosts });
   closeSessionsOnQuit(sessions);
   installMenu(() => {
     void updates.check();

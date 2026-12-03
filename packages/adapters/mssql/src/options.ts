@@ -1,5 +1,5 @@
 import type { config as PoolConfig } from "mssql";
-import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField, type Endpoint } from "@tessera/core";
 
 export type SslMode = "disable" | "require" | "verify-full";
 export type AuthMethod = "sql" | "ntlm" | "entra-default" | "entra-service-principal";
@@ -18,6 +18,8 @@ export interface MssqlSettings {
   tenantId?: string;
   sslMode: SslMode;
   readOnly: boolean;
+  /** Connect here instead: the local end of an SSH tunnel to host:port. */
+  via?: Endpoint;
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "."]);
@@ -79,6 +81,15 @@ export function parseSettings(config: ConnectionConfig): MssqlSettings {
   return settings;
 }
 
+/** The server an SSH tunnel forwards to. A named instance's port is looked up over UDP, which a tunnel can't carry. */
+export function tunnelTarget(config: ConnectionConfig): Endpoint {
+  const s = parseSettings(config);
+  if (s.instance) {
+    throw new TesseraError("invalid-input", "A named instance can't be reached through an SSH tunnel, because its port is looked up over UDP. Leave Instance empty and enter the instance's port.");
+  }
+  return { host: s.host, port: s.port };
+}
+
 /** "host:port" or "host\instance", for messages. */
 export function describeServer(s: MssqlSettings): string {
   return s.instance ? `${s.host}\\${s.instance}` : `${s.host}:${s.port}`;
@@ -87,8 +98,8 @@ export function describeServer(s: MssqlSettings): string {
 /** The mssql pool configuration. `secret`: the password or client secret from the keychain. */
 export function poolConfig(s: MssqlSettings, secret: string | undefined, pool: { max: number; requestTimeout: number }): PoolConfig {
   const config: PoolConfig = {
-    server: s.host,
-    ...(s.instance ? {} : { port: s.port }),
+    server: s.via?.host ?? s.host,
+    ...(s.via ? { port: s.via.port } : s.instance ? {} : { port: s.port }),
     ...(s.database ? { database: s.database } : {}),
     connectionTimeout: 15_000,
     requestTimeout: pool.requestTimeout,
@@ -101,6 +112,8 @@ export function poolConfig(s: MssqlSettings, secret: string | undefined, pool: {
       useUTC: true,
       enableArithAbort: true,
       ...(s.instance ? { instanceName: s.instance } : {}),
+      // Through an SSH tunnel: TLS (its SNI and the certificate check) still uses the server's own name.
+      ...(s.via ? { serverName: s.host } : {}),
     },
   };
   switch (s.auth) {

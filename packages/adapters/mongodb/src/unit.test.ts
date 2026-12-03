@@ -3,7 +3,7 @@ import { Binary, BSONRegExp, Decimal128, Double, Int32, Long, ObjectId, UUID } f
 import { parseMongoValue, type ConnectionConfig, type FieldInfo } from "@tessera/core";
 import { mapMongoError, type ErrorContext } from "./errors.js";
 import { filterOf } from "./index.js";
-import { clientConfig, parseSettings, urlHasPassword } from "./options.js";
+import { clientConfig, parseSettings, serverOf, urlHasPassword } from "./options.js";
 import { shellLiteral } from "./preview.js";
 import { toBson } from "./shell.js";
 import { fromCell, inferFields, keyMatch, literalValue, toCell, toNested, toRecord } from "./values.js";
@@ -17,6 +17,22 @@ const config = (options: ConnectionConfig["options"], readOnly = false): Connect
 });
 
 describe("settings", () => {
+  it("connects to one server through an SSH tunnel", () => {
+    const via = { host: "127.0.0.1", port: 40004 };
+    const fields = clientConfig({ ...parseSettings(config({ host: "mongo.example.com", sslMode: "verify-full" })), via }, "pw");
+    expect(fields).toMatchObject({ url: "mongodb://127.0.0.1:40004/", options: { directConnection: true, tls: true, servername: "mongo.example.com" } });
+    const cert = (name: string) => ({ subject: { CN: name }, subjectaltname: `DNS:${name}` }) as unknown as import("node:tls").PeerCertificate;
+    expect(fields.options.checkServerIdentity!("127.0.0.1", cert("mongo.example.com"))).toBeUndefined();
+    expect(fields.options.checkServerIdentity!("127.0.0.1", cert("other.example.com"))).toBeInstanceOf(Error);
+
+    const url = parseSettings(config({ url: "mongodb://app@[fd00::5]:27018/shop?authSource=admin" }));
+    expect(serverOf(url)).toEqual({ host: "fd00::5", port: 27018 });
+    expect(clientConfig({ ...url, via }, "pw").url).toBe("mongodb://app@127.0.0.1:40004/shop?authSource=admin");
+    expect(serverOf(parseSettings(config({ url: "mongodb://db.internal" })))).toEqual({ host: "db.internal", port: 27017 });
+    expect(() => serverOf(parseSettings(config({ url: "mongodb+srv://cluster.example.net" })))).toThrow(/can.t go through/);
+    expect(() => serverOf(parseSettings(config({ url: "mongodb://a:1,b:2/?replicaSet=rs" })))).toThrow(/one host/);
+  });
+
   it("defaults to this computer without TLS, and turns TLS on for other hosts", () => {
     expect(parseSettings(config({}))).toEqual({ host: "localhost", port: 27017, directConnection: false, readOnly: false });
     expect(clientConfig(parseSettings(config({})), undefined)).toMatchObject({ url: "mongodb://localhost:27017/", options: { tls: false } });

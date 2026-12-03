@@ -1,5 +1,6 @@
+import { connect, type Socket } from "node:net";
 import type { ConnectionOptions } from "mysql2";
-import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField, type Endpoint } from "@tessera/core";
 
 export type SslMode = "disable" | "require" | "verify-full";
 
@@ -14,6 +15,8 @@ export interface MysqlSettings {
   sslMode: SslMode;
   /** Sessions start with SET SESSION TRANSACTION READ ONLY, so the server refuses writes too. */
   readOnly: boolean;
+  /** Connect here instead: the local end of an SSH tunnel to host:port. */
+  via?: Endpoint;
 }
 
 export const connectionFields: ConnectionField[] = [
@@ -69,6 +72,9 @@ export function connectionConfig(settings: MysqlSettings, secret: string | undef
   return {
     host: settings.host,
     port: settings.port,
+    // Through an SSH tunnel the socket goes to its local port, while host stays the server's own
+    // name, which mysql2 checks TLS certificates against.
+    ...(settings.via ? { stream: tunnelStream(settings.via) } : {}),
     user: settings.user,
     ...(secret === undefined ? {} : { password: secret }),
     ...(database ? { database } : {}),
@@ -87,6 +93,14 @@ export function connectionConfig(settings: MysqlSettings, secret: string | undef
     // No LOCAL_FILES: a server must never be able to read files from this computer (LOAD DATA LOCAL).
     flags: ["+FOUND_ROWS", "-LOCAL_FILES"],
     connectAttributes: { program_name: "Tessera" },
+  };
+}
+
+function tunnelStream({ host, port }: Endpoint): () => Socket {
+  return () => {
+    const socket = connect(port, host);
+    socket.setNoDelay(true);
+    return socket;
   };
 }
 

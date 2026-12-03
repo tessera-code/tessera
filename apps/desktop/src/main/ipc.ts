@@ -12,6 +12,7 @@ import {
   connectionTestInputSchema,
   dataRecordSchema,
   filePickerOptionsSchema,
+  hostKeyInfoSchema,
   keyInputSchema,
   objectRefSchema,
   optionalRecordKeySchema,
@@ -25,6 +26,7 @@ import {
   runQueryOptionsSchema,
 } from "./ipc-schemas";
 import type { SessionManager } from "./sessions/session-manager";
+import type { KnownHosts } from "./storage/known-hosts";
 import type { UpdateService } from "./updater";
 
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
@@ -47,9 +49,10 @@ export interface IpcDependencies {
   sessions: SessionManager;
   registry: AdapterRegistry;
   updates: UpdateService;
+  knownHosts: KnownHosts;
 }
 
-export function registerIpc({ connections, sessions, registry, updates }: IpcDependencies): void {
+export function registerIpc({ connections, sessions, registry, updates, knownHosts }: IpcDependencies): void {
   const id = connectionIdSchema;
   const unchecked = z.unknown();
 
@@ -91,17 +94,19 @@ export function registerIpc({ connections, sessions, registry, updates }: IpcDep
   handle(IpcChannel.dbTestConnection, [connectionTestInputSchema], async (input) => {
     const saved = input.connectionId ? await connections.getConnectionWithSecret(input.connectionId) : undefined;
     const secret = input.password ?? saved?.secret;
+    const sshSecret = input.sshPassword ?? saved?.sshSecret;
     const config = {
       id: input.connectionId ?? randomUUID(),
       name: saved?.config.name ?? "Connection test",
       engine: input.engine,
       options: input.options,
+      ...(input.ssh ? { ssh: input.ssh } : {}),
       readOnly: true,
     };
-    return sessions.test(config, secret);
+    return sessions.test(config, secret, sshSecret);
   });
-  handle(IpcChannel.dbOpen, [id, passwordSchema.optional()], (connectionId, password) =>
-    sessions.open(connectionId, password),
+  handle(IpcChannel.dbOpen, [id, passwordSchema.optional(), passwordSchema.optional()], (connectionId, password, sshPassword) =>
+    sessions.open(connectionId, password, sshPassword),
   );
   handle(IpcChannel.dbClose, [id], (connectionId) => sessions.close(connectionId));
   handle(IpcChannel.dbPing, [id], (connectionId) => sessions.ping(connectionId));
@@ -146,4 +151,7 @@ export function registerIpc({ connections, sessions, registry, updates }: IpcDep
     sessions.putKey(connectionId, target, key, entry),
   );
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
+
+  // SSH: trusting a host key the user checked (see KnownHosts).
+  handle(IpcChannel.sshTrustHostKey, [hostKeyInfoSchema], (key) => knownHosts.trust(key));
 }

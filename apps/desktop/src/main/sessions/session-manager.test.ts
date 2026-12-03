@@ -231,3 +231,63 @@ describe("query safety", () => {
     await expect(sessions.runQuery(ID, "SELECT * FROM demo.customers")).resolves.toMatchObject({ results: [expect.anything()] });
   });
 });
+
+describe("SSH tunnels", () => {
+  const ssh = { host: "bastion.example.com", port: 22, username: "deploy", privateKeyPath: "/keys/id_ed25519" };
+
+  function tunnelSetup({ sshSecret, problem }: { sshSecret?: string; problem?: TesseraError } = {}) {
+    const saved = config({ ssh });
+    const closed = vi.fn(async () => undefined);
+    let currentProblem: TesseraError | undefined;
+    const tunnels = vi.fn(async () => ({ local: { host: "127.0.0.1", port: 40100 }, problem: () => currentProblem, close: closed }));
+    const lookup: ConnectionLookup = { getConnectionWithSecret: async () => ({ config: saved, ...(sshSecret ? { sshSecret } : {}) }) };
+    // The memory engine, as if it could go through a tunnel.
+    const registry = new AdapterRegistry().register({ ...memoryAdapter, tunnelTarget: () => ({ host: "db.internal", port: 5432 }) });
+    const sessions = new SessionManager({ registry, connections: lookup, tunnels });
+    return { sessions, tunnels, closed, saved, breakTunnel: () => (currentProblem = problem) };
+  }
+
+  it("connects through a tunnel to the adapter's target, and closes it with the session", async () => {
+    const { sessions, tunnels, closed, saved } = tunnelSetup({ sshSecret: "passphrase" });
+    const connect = vi.spyOn(MemoryAdapter.prototype, "connect");
+    await sessions.open(ID);
+    expect(tunnels).toHaveBeenCalledWith(ssh, "passphrase", { host: "db.internal", port: 5432 });
+    expect(connect).toHaveBeenCalledWith(saved, undefined, { via: { host: "127.0.0.1", port: 40100 } });
+    connect.mockRestore();
+    await sessions.close(ID);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses an SSH password given at connect time, and closes the tunnel if connecting fails", async () => {
+    const { sessions, tunnels, closed } = tunnelSetup({ sshSecret: "saved" });
+    const connect = vi.spyOn(MemoryAdapter.prototype, "connect").mockRejectedValueOnce(new TesseraError("auth-failed", "Wrong password."));
+    await expect(sessions.open(ID, undefined, "typed")).rejects.toMatchObject({ code: "auth-failed" });
+    expect(tunnels).toHaveBeenCalledWith(ssh, "typed", expect.anything());
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(sessions.isOpen(ID)).toBe(false);
+    connect.mockRestore();
+  });
+
+  it("explains failures by the tunnel's problem when it can't log in again", async () => {
+    const problem = new TesseraError("unreachable", "Couldn't connect to the SSH server bastion.example.com:22.");
+    const { sessions, breakTunnel } = tunnelSetup({ problem });
+    await sessions.open(ID);
+    const ping = vi.spyOn(MemoryAdapter.prototype, "ping").mockRejectedValue(Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+    await expect(sessions.ping(ID)).rejects.toMatchObject({ code: "unreachable", message: "The connection to the database server was closed unexpectedly." });
+    breakTunnel();
+    await expect(sessions.ping(ID)).rejects.toBe(problem);
+    ping.mockRestore();
+  });
+
+  it("tests unsaved SSH settings, leaving nothing open", async () => {
+    const { sessions, tunnels, closed, saved } = tunnelSetup();
+    await expect(sessions.test(saved, undefined, "pw")).resolves.toHaveProperty("durationMs");
+    expect(tunnels).toHaveBeenCalledWith(ssh, "pw", { host: "db.internal", port: 5432 });
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses SSH settings for engines that can't use a tunnel", async () => {
+    const { sessions } = setup({ saved: config({ ssh }) });
+    await expect(sessions.open(ID)).rejects.toMatchObject({ code: "unsupported", message: "In-memory (development) connections can't go through an SSH tunnel." });
+  });
+});

@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import type { RedisOptions } from "ioredis";
-import { TesseraError, type ConnectionConfig, type ConnectionField } from "@tessera/core";
+import { TesseraError, type ConnectionConfig, type ConnectionField, type Endpoint } from "@tessera/core";
 
 export type SslMode = "disable" | "require" | "verify-full";
 
@@ -13,6 +14,8 @@ export interface RedisSettings {
   sslMode: SslMode;
   readOnly: boolean;
   name: string;
+  /** Connect here instead: the local end of an SSH tunnel to host:port. */
+  via?: Endpoint;
 }
 
 const SSL_MODES: readonly SslMode[] = ["disable", "require", "verify-full"];
@@ -95,8 +98,8 @@ export function describeServer(s: RedisSettings): string {
  */
 export function clientOptions(s: RedisSettings, secret: string | undefined, database = s.database): RedisOptions {
   const options: RedisOptions = {
-    host: s.host,
-    port: s.port,
+    host: s.via?.host ?? s.host,
+    port: s.via?.port ?? s.port,
     db: database,
     // RESP2: every server since Redis 2 speaks it, and replies keep the same shapes.
     protocol: 2,
@@ -119,6 +122,8 @@ export function clientOptions(s: RedisSettings, secret: string | undefined, data
   if (s.sslMode !== "disable") {
     // Certificates name hosts, not addresses, so there's no server name to send for an IP.
     options.tls = { ...(isIP(s.host) ? {} : { servername: s.host }), ...(s.sslMode === "require" ? { rejectUnauthorized: false } : {}) };
+    // Through an SSH tunnel the socket goes to its local port; the certificate is still the server's.
+    if (s.via) options.tls.checkServerIdentity = (_name, cert) => checkServerIdentity(s.host, cert);
   }
   return options;
 }

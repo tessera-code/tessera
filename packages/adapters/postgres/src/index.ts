@@ -10,6 +10,7 @@ import {
   type ChangeSet,
   type ChangeSetResult,
   type ConnectionConfig,
+  type ConnectOptions,
   type DatabaseAdapter,
   type DataRecord,
   type FieldInfo,
@@ -84,8 +85,8 @@ export class PostgresAdapter implements DatabaseAdapter {
   readonly capabilities = capabilities;
   private state: State | undefined;
 
-  async connect(config: ConnectionConfig, secret?: string): Promise<void> {
-    const settings = parseSettings(config);
+  async connect(config: ConnectionConfig, secret?: string, options?: ConnectOptions): Promise<void> {
+    const settings = { ...parseSettings(config), ...(options?.via ? { via: options.via } : {}) };
     const state: State = { config, secret, settings, pools: new Map() };
     const ctx = this.context(state, "connect", settings.database);
     try {
@@ -408,6 +409,10 @@ const factory: AdapterFactory = {
   capabilities,
   connectionFields,
   usesPassword: true,
+  tunnelTarget: (config) => {
+    const { host, port } = parseSettings(config);
+    return { host, port };
+  },
   create: () => new PostgresAdapter(),
 };
 export default factory;
