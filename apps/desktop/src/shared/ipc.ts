@@ -7,6 +7,8 @@ import type {
   DataRecord,
   EngineId,
   ErrorCode,
+  KeyEntry,
+  KeyInput,
   Namespace,
   ObjectInfo,
   ObjectRef,
@@ -103,6 +105,10 @@ export interface TesseraApi {
     replaceDocument(connectionId: string, target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult>;
     /** Inserts a document given as Extended JSON; resolves to its key. */
     insertDocument(connectionId: string, target: ObjectRef, document: DataRecord): Promise<RecordKey>;
+    /** Key-value stores: one whole key, for the key editor (see `DatabaseAdapter.getKey`). */
+    getKey(connectionId: string, target: ObjectRef, key: RecordKey): Promise<KeyEntry>;
+    /** Creates a key (`key` undefined) or rewrites one; resolves to its key in `target`, if it's there. */
+    putKey(connectionId: string, target: ObjectRef, key: RecordKey | undefined, entry: KeyInput): Promise<RecordKey | undefined>;
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
   };
@@ -299,5 +305,7 @@ export const IpcChannel = {
   dbGetDocument: "db:get-document",
   dbReplaceDocument: "db:replace-document",
   dbInsertDocument: "db:insert-document",
+  dbGetKey: "db:get-key",
+  dbPutKey: "db:put-key",
   dbCancel: "db:cancel",
 } as const;

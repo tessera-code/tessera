@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { mongoStatementAt, statementAt, type ResultSet, type StatementResult } from "@tessera/core";
+import { mongoStatementAt, redisStatementAt, statementAt, type ResultSet, type StatementResult } from "@tessera/core";
 import type { ConnectionSummary, EngineInfo, IpcError } from "../../../shared/ipc";
 import { api, ApiError } from "../api";
 import { Alert } from "../connections/ConnectionForm";
@@ -65,9 +65,11 @@ export function QueryPanel({
     if (mode === "all") return all.trim() ? { text: all } : null;
     const selected = e.getSelection();
     if (selected.trim()) return { text: selected };
-    const isMongo = engine?.capabilities.queryLanguage === "mongo";
-    if (!isSql && !isMongo) return all.trim() ? { text: all } : null;
-    const statement = isMongo ? mongoStatementAt(all, e.getCursorOffset()) : statementAt(all, e.getCursorOffset(), sqlDialect(engine?.engine));
+    const language = engine?.capabilities.queryLanguage ?? "sql";
+    if (language !== "sql" && language !== "mongo" && language !== "redis") return all.trim() ? { text: all } : null;
+    const offset = e.getCursorOffset();
+    const statement =
+      language === "mongo" ? mongoStatementAt(all, offset) : language === "redis" ? redisStatementAt(all, offset) : statementAt(all, offset, sqlDialect(engine?.engine));
     return statement ? { text: statement.text, range: { start: statement.start, end: statement.end } } : null;
   };
 
@@ -279,7 +281,7 @@ function statusOf(r: StatementResult): string {
 
 function resultLabel(r: StatementResult, i: number, total: number): string {
   const prefix = total > 1 ? `${i + 1}: ` : "";
-  return `${prefix}${statusOf(r)}`;
+  return `${prefix}${statusOf(r)}${r.note ? ` · ${r.note}` : ""}`;
 }
 
 function HistoryPanel({ history, onPick, onClear }: { history: HistoryEntry[]; onPick: (entry: HistoryEntry) => void; onClear: () => void }) {

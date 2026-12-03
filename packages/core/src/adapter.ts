@@ -12,6 +12,7 @@ import type {
   ResultSet,
   WriteResult,
 } from "./data.js";
+import type { KeyEntry, KeyInput } from "./key-value.js";
 
 /** What an engine supports. The UI reads this to pick its views and enable actions. */
 export interface AdapterCapabilities {
@@ -21,6 +22,8 @@ export interface AdapterCapabilities {
   schemas: boolean;
   /** Whole documents can be read and written as Extended JSON (getDocument, replaceDocument, insertDocument). */
   documentEditing?: boolean;
+  /** Whole keys of any type can be read and written by name (getKey, putKey): key-value stores. */
+  keyEditing?: boolean;
 }
 
 /** Options for operations that may run long. Adapters should stop work when `signal` aborts. */
@@ -96,6 +99,20 @@ export interface DatabaseAdapter {
   replaceDocument?(target: ObjectRef, key: RecordKey, document: DataRecord): Promise<WriteResult>;
   /** Inserts a document given as Extended JSON, returning its key (as the grid shows it). */
   insertDocument?(target: ObjectRef, document: DataRecord): Promise<RecordKey>;
+
+  /**
+   * Key-value stores, for the key editor: one whole key (its type, value and
+   * expiry). `key` identifies it as the grid does in `target`. Throws
+   * `not-found` when it is gone. Present exactly when `capabilities.keyEditing` is true.
+   */
+  getKey?(target: ObjectRef, key: RecordKey): Promise<KeyEntry>;
+  /**
+   * Writes a key from the key editor. Without `key`, creates `entry.name`
+   * (`constraint-violation` if it exists). With it, replaces that key's
+   * value, renaming it when `entry.name` differs. Returns the key as the
+   * grid identifies it in `target`, or undefined when the key isn't in `target`.
+   */
+  putKey?(target: ObjectRef, key: RecordKey | undefined, entry: KeyInput): Promise<RecordKey | undefined>;
 }
 
 /** One statement of a query, as `analyzeQuery` sees it. */

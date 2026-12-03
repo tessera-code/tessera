@@ -48,12 +48,18 @@ export function qualifiedName(ref: ObjectRef, engine?: EngineId, capabilities?: 
   return shown.map((p) => sqlName(p, engine)).join(".");
 }
 
-/** The starting query for "Open in query editor" (SQL or a Mongo shell find), or "" for other engines. */
+/** The starting query for "Open in query editor" (SQL, a Mongo shell find or a Redis SCAN), or "" for other engines. */
 export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
   if (capabilities?.queryLanguage === "mongo") {
     const [database = "", collection = ""] = ref.path;
     const target = /^[A-Za-z_]\w*$/.test(collection) && !collection.startsWith("get") ? `.${collection}` : `.getCollection(${JSON.stringify(collection)})`;
     return `db.getSiblingDB(${JSON.stringify(database)})${target}.find({}).limit(100)\n`;
+  }
+  if (capabilities?.queryLanguage === "redis") {
+    // Key groups: the database, then a SCAN of the group's keys (its glob is the group's name).
+    const [db = "db0", pattern = "*"] = ref.path;
+    const glob = /^[\w:.\-*]+$/.test(pattern) ? pattern : JSON.stringify(pattern);
+    return `SELECT ${db.replace(/^db/, "")}\nSCAN 0 MATCH ${glob} COUNT 1000\n`;
   }
   if (capabilities && capabilities.queryLanguage !== "sql") return "";
   // SQL Server: TOP instead of LIMIT, and the full name, since one connection reaches every database.

@@ -6,6 +6,8 @@ import {
   type ConnectionConfig,
   type DatabaseAdapter,
   type DataRecord,
+  type KeyEntry,
+  type KeyInput,
   type Namespace,
   type ObjectInfo,
   type ObjectRef,
@@ -134,6 +136,16 @@ export class SessionManager {
 
   insertDocument(connectionId: string, target: ObjectRef, document: DataRecord): Promise<RecordKey> {
     return this.call(connectionId, (a) => documentMethod(a, "insertDocument").call(a, target, document), { write: true });
+  }
+
+  // Whole keys, for the key editor (engines with capabilities.keyEditing).
+
+  getKey(connectionId: string, target: ObjectRef, key: RecordKey): Promise<KeyEntry> {
+    return this.call(connectionId, (a) => keyMethod(a, "getKey").call(a, target, key));
+  }
+
+  putKey(connectionId: string, target: ObjectRef, key: RecordKey | undefined, entry: KeyInput): Promise<RecordKey | undefined> {
+    return this.call(connectionId, (a) => keyMethod(a, "putKey").call(a, target, key, entry), { write: true });
   }
 
   previewChanges(connectionId: string, target: ObjectRef, changes: ChangeSet): Promise<string[] | null> {
@@ -327,5 +339,12 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 function documentMethod<K extends "getDocument" | "replaceDocument" | "insertDocument">(adapter: DatabaseAdapter, name: K): NonNullable<DatabaseAdapter[K]> {
   const method = adapter[name];
   if (!method) throw new TesseraError("unsupported", "This database doesn't support editing whole documents.");
+  return method as NonNullable<DatabaseAdapter[K]>;
+}
+
+/** An adapter's key method, or `unsupported` for engines without key editing. */
+function keyMethod<K extends "getKey" | "putKey">(adapter: DatabaseAdapter, name: K): NonNullable<DatabaseAdapter[K]> {
+  const method = adapter[name];
+  if (!method) throw new TesseraError("unsupported", "This database doesn't support editing whole keys.");
   return method as NonNullable<DatabaseAdapter[K]>;
 }

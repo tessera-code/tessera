@@ -35,6 +35,7 @@ import { FilterBar } from "./FilterBar";
 import { clipboardText, displayCell, toTsv, type CellKind } from "./format";
 import { filterForValue, nextSort, sortRows, type Sort } from "./query-model";
 import { DocumentDialog } from "./DocumentDialog";
+import { KeyDialog } from "./KeyDialog";
 import { ReviewDialog } from "./ReviewDialog";
 import { cellCount, contains, moveSelection, rangeOf, rowSelection, selectedValues, type Selection } from "./selection";
 import { useTableData } from "./useTableData";
@@ -132,6 +133,8 @@ interface GridEditing {
   transactional: boolean;
   /** Whether rows are documents that open in the document editor. */
   documents?: boolean | undefined;
+  /** Whether rows are keys that open in the key editor (key-value stores). */
+  keys?: boolean | undefined;
   onDirtyChange?: ((changes: number) => void) | undefined;
 }
 
@@ -146,6 +149,7 @@ export function DataGrid({
   readOnly,
   transactional,
   documents,
+  keys,
   onNotice,
   onDirtyChange,
 }: GridEditing & { onNotice: (text: string) => void }) {
@@ -160,7 +164,7 @@ export function DataGrid({
       onSortChange={setSort}
       filters={filters}
       onFiltersChange={setFilters}
-      edit={{ connectionId, target, info, readOnly, transactional, documents, onDirtyChange }}
+      edit={{ connectionId, target, info, readOnly, transactional, documents, keys, onDirtyChange }}
       onNotice={onNotice}
     />
   );
@@ -448,9 +452,10 @@ function GridView({
     copy(JSON.stringify(records, null, 2), `${records.length.toLocaleString()} ${records.length === 1 ? "row" : "rows"} copied as JSON`);
   };
 
-  // --- document editor (document databases) ---
-  // Saving a document writes it straight away, so it waits until staged grid edits are applied or discarded.
-  const documents = edit?.documents === true && !!edit.info && edit.target.kind !== "view" ? edit : undefined;
+  // --- document editor (document databases) and key editor (key-value stores) ---
+  // Saving a document or key writes it straight away, so it waits until staged grid edits are applied or discarded.
+  const opens = edit?.documents === true ? "document" : edit?.keys === true ? "key" : undefined;
+  const documents = opens && !!edit?.info && edit.target.kind !== "view" ? edit : undefined;
   const documentsBlocked = pending > 0 ? "Apply or discard the staged changes first." : undefined;
   const [docEditor, setDocEditor] = useState<{ key?: DataRecord } | null>(null);
   const openDocument = (row: number) => {
@@ -482,7 +487,7 @@ function GridView({
       { label: "Copy rows as JSON", onSelect: copyJson },
       { label: editable ? "Edit value…" : "View value", onSelect: () => setViewing({ row, column }) },
     ];
-    if (documents && r?.kind === "row" && !documentsBlocked) items.push({ label: "Open document…", onSelect: () => openDocument(row) });
+    if (documents && r?.kind === "row" && !documentsBlocked) items.push({ label: `Open ${opens}…`, onSelect: () => openDocument(row) });
     if (r?.kind === "row" && setFilters) {
       items.push(
         { label: "Filter by this value", onSelect: () => addFilter(filterForValue(column, value)) },
@@ -650,6 +655,7 @@ function GridView({
         onReview={() => setReviewing(true)}
         documents={
           documents && {
+            noun: opens!,
             blocked: documentsBlocked,
             canOpen: selectedDocumentRow !== undefined,
             onOpen: () => selectedDocumentRow !== undefined && openDocument(selectedDocumentRow),
@@ -912,7 +918,24 @@ function GridView({
           }}
         />
       )}
-      {docEditor && documents && (
+      {docEditor && documents && opens === "key" && (
+        <KeyDialog
+          connectionId={documents.connectionId}
+          target={documents.target}
+          rowKey={docEditor.key}
+          readOnly={documents.readOnly}
+          onDone={(message) => {
+            setDocEditor(null);
+            onNotice(message);
+            data.reload?.();
+          }}
+          onClose={() => {
+            setDocEditor(null);
+            scrollRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+      {docEditor && documents && opens === "document" && (
         <DocumentDialog
           connectionId={documents.connectionId}
           target={documents.target}
@@ -969,7 +992,7 @@ function EditBar({
   onDiscard: () => void;
   onReview: () => void;
   /** Document databases: open the selected document, or create one, in the document editor. */
-  documents?: { blocked?: string | undefined; canOpen: boolean; onOpen: () => void; onNew: () => void } | false | undefined;
+  documents?: { noun: "document" | "key"; blocked?: string | undefined; canOpen: boolean; onOpen: () => void; onNew: () => void } | false | undefined;
 }) {
   if (!policy.insert && !policy.update && !policy.reason && !documents) return null;
   return (
@@ -977,8 +1000,8 @@ function EditBar({
       {documents && (
         <>
           {policy.insert && (
-            <Button variant="ghost" className="px-2 py-0.5 text-xs" onClick={documents.onNew} disabled={!!documents.blocked} title={documents.blocked ?? "Add a document, written as JSON"}>
-              + Document
+            <Button variant="ghost" className="px-2 py-0.5 text-xs" onClick={documents.onNew} disabled={!!documents.blocked} title={documents.blocked ?? (documents.noun === "key" ? "Add a key of any type" : "Add a document, written as JSON")}>
+              {documents.noun === "key" ? "+ Key" : "+ Document"}
             </Button>
           )}
           <Button
@@ -986,9 +1009,9 @@ function EditBar({
             className="px-2 py-0.5 text-xs"
             onClick={documents.onOpen}
             disabled={!documents.canOpen || !!documents.blocked}
-            title={documents.blocked ?? "Open the selected document as JSON (or double-click its row number)"}
+            title={documents.blocked ?? `Open the selected ${documents.noun} (or double-click its row number)`}
           >
-            Open document
+            Open {documents.noun}
           </Button>
           <span className="mx-1 h-4 border-l border-border" aria-hidden />
         </>
