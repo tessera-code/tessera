@@ -8,7 +8,7 @@
  * so it imports nothing but Node built-ins and types.
  */
 import { constants, DatabaseSync, type StatementSync } from "node:sqlite";
-import type { HostError, QueryResult, Request, Response, SqlValue, Statement, TransactionResult } from "./protocol.js";
+import type { FetchResult, HostError, QueryResult, Request, Response, SqlValue, Statement, TransactionResult } from "./protocol.js";
 
 /** How long a statement waits for another connection's lock before failing with SQLITE_BUSY. */
 const BUSY_TIMEOUT_MS = 3000;
@@ -62,6 +62,33 @@ function query({ sql, params = [] }: Statement, maxRows = Infinity): QueryResult
   return truncated ? { columns, rows, truncated } : { columns, rows };
 }
 
+/** The statement `fetch` reads from. */
+let cursor: Iterator<unknown> | undefined;
+
+function openCursor({ sql, params = [] }: Statement): QueryResult["columns"] {
+  cursor?.return?.();
+  cursor = undefined;
+  const statement = prepare(sql);
+  const columns = columnsOf(statement);
+  if (columns.length === 0) throw new Error("This statement doesn't return rows, so there is nothing to export.");
+  cursor = statement.iterate(...params);
+  return columns;
+}
+
+function fetch(count: number): FetchResult {
+  if (!cursor) throw new Error("No rows are being read.");
+  const rows: SqlValue[][] = [];
+  while (rows.length < count) {
+    const next = cursor.next();
+    if (next.done) {
+      cursor = undefined;
+      return { rows, done: true };
+    }
+    rows.push(next.value as SqlValue[]);
+  }
+  return { rows, done: false };
+}
+
 function transaction(statements: Statement[], mustChange: boolean[]): TransactionResult {
   const db = connection();
   db.exec("BEGIN IMMEDIATE");
@@ -99,6 +126,10 @@ function handle(request: Request): unknown {
       return transaction(request.statements, request.mustChange);
     case "script":
       return request.statements.map((sql) => query({ sql }, request.maxRows));
+    case "cursor":
+      return openCursor(request.statement);
+    case "fetch":
+      return fetch(request.count);
   }
 }
 

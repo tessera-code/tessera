@@ -1,3 +1,4 @@
+import type { Connection as CoreConnection } from "mysql2";
 import mysql, { type Connection, type FieldPacket, type Pool, type PoolConnection, type ResultSetHeader } from "mysql2/promise";
 import {
   analyzeSql,
@@ -21,10 +22,12 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
   type StatementResult,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { mapMysqlError, type ErrorContext } from "./errors.js";
@@ -46,6 +49,8 @@ import { toJsonSafe, typeName } from "./values.js";
 export const MAX_PAGE_SIZE = 1000;
 /** Rows kept per statement in `runQuery`; the rest are dropped and the result is marked truncated. */
 export const MAX_QUERY_ROWS = 10_000;
+/** Rows per batch from `stream`. */
+const STREAM_BATCH = 1000;
 /** Keys per DELETE statement. */
 const DELETE_BATCH = 500;
 /** Databases every server has, hidden from the tree. */
@@ -56,6 +61,7 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "sql",
   transactions: true,
   schemas: false,
+  streaming: true,
 };
 
 type Queryable = Pool | PoolConnection | Connection;
@@ -350,6 +356,80 @@ export class MysqlAdapter implements DatabaseAdapter {
     }
   }
 
+  /**
+   * Streams rows on a pooled connection; mysql2 stops reading from the
+   * socket while a batch is being written. Stopping early closes that
+   * connection, which ends the statement on the server.
+   */
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const ctx = this.context(state, source.kind === "read" ? "read" : "query");
+    let connection: PoolConnection;
+    try {
+      connection = await state.pool.getConnection();
+      if (state.settings.readOnly) await connection.query("SET SESSION TRANSACTION READ ONLY");
+    } catch (err) {
+      throw mapMysqlError(err, ctx);
+    }
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      void killQuery(state, connection.threadId);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let finished = false;
+    try {
+      let sql: string;
+      const values: unknown[] = [];
+      let known: Map<string, FieldInfo> | undefined;
+      if (source.kind === "read") {
+        const [database, table] = splitTable(source.target);
+        const info = await tableInfo(connection, source.target);
+        assertColumns([...(source.filters ?? []), ...(source.sort ?? [])].map((x) => x.field), info.columns);
+        // Rows come in the table's own order unless the grid sorts them: sorting a whole table just to export it is slow.
+        sql = `SELECT * FROM ${qualified(database, table)}` + whereClause(source.filters, values) + (source.sort?.length ? orderClause(source.sort, [], []) : "");
+        known = new Map(info.fields.map((f) => [f.name, f]));
+      } else {
+        sql = source.text;
+      }
+      // The promise wrapper's typings miss the callback connection underneath, which is what streams.
+      const core = (connection as unknown as { connection: CoreConnection }).connection;
+      const query = core.query({ sql, values, rowsAsArray: true });
+      let fields: FieldInfo[] = [];
+      query.on("fields", (defs: FieldPacket[]) => {
+        fields = resultFields(defs).map((f) => known?.get(f.name) ?? f);
+      });
+      const batch = (rows: unknown[][]): RecordBatch => {
+        const names = fields.map((f) => f.name);
+        return { fields, records: rows.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i])]))) };
+      };
+      let rows: unknown[][] = [];
+      let sent = false;
+      for await (const row of query.stream({ highWaterMark: STREAM_BATCH })) {
+        rows.push(row as unknown[]);
+        if (rows.length < STREAM_BATCH) continue;
+        if (cancelled) throw new CancelledError();
+        yield batch(rows);
+        sent = true;
+        rows = [];
+      }
+      if (cancelled) throw new CancelledError();
+      // An empty result still says what its columns are.
+      if (rows.length > 0 || !sent) yield batch(rows);
+      finished = true;
+    } catch (err) {
+      if (cancelled) throw new CancelledError();
+      throw mapMysqlError(err, ctx);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      // A connection left mid-result can't be reused.
+      if (finished) connection.release();
+      else connection.destroy();
+    }
+  }
+
   // --- internals ---
 
   private connected(): State {
@@ -538,17 +618,23 @@ function oneResult(raw: unknown, fields: FieldPacket[] | undefined): StatementRe
     const header = raw as Partial<ResultSetHeader> | undefined;
     return { fields: [], records: [], ...(typeof header?.affectedRows === "number" ? { affected: header.affectedRows } : {}) };
   }
-  const seen = new Map<string, number>();
-  const names = fields.map((f) => {
-    const n = (seen.get(f.name) ?? 0) + 1;
-    seen.set(f.name, n);
-    return n === 1 ? f.name : `${f.name}_${n}`;
-  });
+  const info = resultFields(fields);
+  const names = info.map((f) => f.name);
   const rows = raw as unknown[][];
   const kept = rows.slice(0, MAX_QUERY_ROWS);
   return {
-    fields: fields.map((f, i) => ({ name: names[i]!, type: typeName(f), nullable: true, isPrimaryKey: false })),
+    fields: info,
     records: kept.map((row) => Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i])]))),
     ...(rows.length > MAX_QUERY_ROWS ? { truncated: true } : {}),
   };
+}
+
+/** A result's columns. Names can repeat (`id` from two joined tables); all are kept, as id, id_2, …. */
+function resultFields(fields: FieldPacket[]): FieldInfo[] {
+  const seen = new Map<string, number>();
+  return fields.map((f) => {
+    const n = (seen.get(f.name) ?? 0) + 1;
+    seen.set(f.name, n);
+    return { name: n === 1 ? f.name : `${f.name}_${n}`, type: typeName(f), nullable: true, isPrimaryKey: false };
+  });
 }

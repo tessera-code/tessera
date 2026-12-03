@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ChangeSet, HostKeyInfo, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
+import type { CsvExportRequest } from "../shared/ipc";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
 import { connectionOptionsSchema, engineSchema, sshSettingsSchema } from "./storage/schema";
 
@@ -15,18 +16,20 @@ export const objectRefSchema = z.strictObject({
   kind: z.enum(["database", "schema", "table", "view", "collection", "keyspace", "keyPattern"]),
 }) satisfies z.ZodType<ObjectRef>;
 
+const filtersSchema = z
+  .array(
+    z.strictObject({
+      field: name,
+      op: z.enum(["eq", "neq", "lt", "lte", "gt", "gte", "contains", "isNull", "notNull"]),
+      value: z.unknown().optional(),
+    }),
+  )
+  .max(50);
+const sortSchema = z.array(z.strictObject({ field: name, direction: z.enum(["asc", "desc"]) })).max(20);
+
 export const readOptionsSchema = z.strictObject({
-  filters: z
-    .array(
-      z.strictObject({
-        field: name,
-        op: z.enum(["eq", "neq", "lt", "lte", "gt", "gte", "contains", "isNull", "notNull"]),
-        value: z.unknown().optional(),
-      }),
-    )
-    .max(50)
-    .optional(),
-  sort: z.array(z.strictObject({ field: name, direction: z.enum(["asc", "desc"]) })).max(20).optional(),
+  filters: filtersSchema.optional(),
+  sort: sortSchema.optional(),
   limit: z.int().min(1).max(10_000),
   cursor: z.string().max(10_000).optional(),
 }) satisfies z.ZodType<ReadOptions>;
@@ -99,3 +102,24 @@ export const filePickerOptionsSchema = z.strictObject({
     .regex(/^[^/\\]+$/)
     .optional(),
 });
+
+const fieldInfoSchema = z.strictObject({ name, type: z.string().max(1000), nullable: z.boolean(), isPrimaryKey: z.boolean() });
+
+export const csvExportRequestSchema = z.strictObject({
+  requestId: requestIdSchema,
+  source: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("table"), connectionId: connectionIdSchema, target: objectRefSchema, filters: filtersSchema.optional(), sort: sortSchema.optional() }),
+    z.strictObject({ kind: z.literal("query"), connectionId: connectionIdSchema, text: queryTextSchema }),
+    // A query result as shown: at most what runQuery keeps (10,000 rows), with room to spare.
+    z.strictObject({ kind: z.literal("rows"), fields: z.array(fieldInfoSchema).max(10_000), records: z.array(recordSchema).max(100_000) }),
+  ]),
+  options: z.strictObject({
+    delimiter: z.enum([",", ";", "	", "|"]),
+    header: z.boolean(),
+    encoding: z.enum(["utf8", "utf8-bom", "utf16le", "latin1"]),
+    nullText: z.string().max(20),
+  }),
+  fileName: z.string().max(500),
+}) satisfies z.ZodType<CsvExportRequest>;
+
+export const exportedPathSchema = z.string().min(1).max(4096);

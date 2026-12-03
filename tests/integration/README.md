@@ -66,4 +66,8 @@ To run against a server you already have instead of a container, set
 Docker network with no published port, and an OpenSSH bastion
 ([`src/servers/bastion.ts`](src/servers/bastion.ts)) as the only way in.
 
+[`adapters/postgres.export.test.ts`](adapters/postgres.export.test.ts) streams a million rows,
+as a CSV export does, and checks that memory use stays flat. It creates a table of about
+100 MB in the test database.
+
 Add the adapter package to this package's `dependencies`.

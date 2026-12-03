@@ -73,6 +73,10 @@ macOS builds run on `main` only, because macOS runners are scarce.
    Implement `analyzeQuery` (SQL adapters can use `analyzeSql` from core): it keeps read-only
    connections read-only and makes destructive statements ask first. Where the engine has
    read-only sessions, open them for read-only connections too.
+   For CSV export, implement `stream` (and declare `streaming`): it reads a whole table or a
+   query's rows through the driver's cursor, a batch at a time, so millions of rows don't
+   fill up memory. Without it, tables are exported page by page through `read`, which gets
+   slow on big tables, and query results only as far as the query editor shows them.
 5. Network engines should work through SSH tunnels: add `tunnelTarget` to the factory (the one
    host and port the settings connect to), and in `connect`, open the socket to
    `options.via` when it's given, while still checking TLS certificates against the server's

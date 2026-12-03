@@ -1,4 +1,4 @@
-import { MongoClient, type Collection, type Document, type Filter as MongoFilter, type Sort } from "mongodb";
+import { MongoClient, type AbstractCursor, type Collection, type Document, type Filter as MongoFilter, type Sort } from "mongodb";
 import {
   analyzeMongoShell,
   CancelledError,
@@ -22,15 +22,17 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
   type StatementResult,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { mapMongoError, type ErrorContext } from "./errors.js";
 import { clientConfig, connectionFields, describeServer, parseSettings, serverOf, type MongoSettings } from "./options.js";
-import { RAW_BSON, runStatement, type ShellSession } from "./shell.js";
+import { RAW_BSON, runStatement, statementCursor, type ShellSession } from "./shell.js";
 import { shellLiteral } from "./preview.js";
 import { fromDocumentJson, keepNumberTypes, sameId, toDocumentJson } from "./documents.js";
 import { assertFieldName, escapeRegex, fromCell, inferFields, keyMatch, literalValue, toCell, toRecord } from "./values.js";
@@ -39,6 +41,8 @@ import { assertFieldName, escapeRegex, fromCell, inferFields, keyMatch, literalV
 export const MAX_PAGE_SIZE = 1000;
 /** Documents kept per statement in `runQuery`; the rest are dropped and the result is marked truncated. */
 export const MAX_QUERY_ROWS = 10_000;
+/** Documents per batch from `stream`. */
+const STREAM_BATCH = 1000;
 /** Documents `describe` reads to infer a collection's fields. */
 export const SAMPLE_SIZE = 200;
 /** Keys per deleteMany. */
@@ -59,6 +63,7 @@ const capabilities: AdapterCapabilities = {
   transactions: false,
   schemas: false,
   documentEditing: true,
+  streaming: true,
 };
 
 interface Shape {
@@ -306,6 +311,67 @@ export class MongoAdapter implements DatabaseAdapter {
 
   analyzeQuery(text: string): StatementAnalysis[] {
     return analyzeMongoShell(text);
+  }
+
+  /**
+   * Reads a collection, or a find() or aggregate() statement, through a
+   * cursor. Other statements return little, so they run as in the query
+   * editor and come as one batch. The first batch's fields include the
+   * collection's sampled fields, so columns don't depend on which documents
+   * come first.
+   */
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const ctx = context(state.settings, source.kind === "read" ? "read" : "query");
+    try {
+      let cursor: AbstractCursor<Document> | undefined;
+      let known: FieldInfo[] = [];
+      if (source.kind === "read") {
+        const coll = this.collection(state, source.target);
+        const shape = await this.shape(state, source.target);
+        await this.assertFields(coll, shape, [...(source.filters ?? []), ...(source.sort ?? [])].map((x) => x.field));
+        // Documents come in the collection's own order unless the grid sorts them: sorting a whole collection just to export it is slow.
+        const find = coll.find(filterOf(source.filters, shape.fields), { ...RAW_BSON, ...(signal ? { signal } : {}) });
+        if (source.sort?.length) find.sort(Object.fromEntries(source.sort.map((x) => [x.field, x.direction === "desc" ? -1 : 1])) as Sort);
+        cursor = find;
+        known = shape.fields;
+      } else {
+        const [statement] = parseMongoShell(source.text);
+        if (!statement) return;
+        const session: ShellSession = { client: state.client, database: state.queryDatabase, readOnly: state.settings.readOnly, connectionName: state.config.name, maxRows: MAX_QUERY_ROWS };
+        cursor = statementCursor(statement, session, signal);
+        if (!cursor) {
+          const result = await runStatement(statement, session, signal);
+          yield { fields: result.fields, records: result.records };
+          return;
+        }
+      }
+      cursor.batchSize(STREAM_BATCH);
+      try {
+        let docs: Document[] = [];
+        let first = true;
+        const batch = (): RecordBatch => {
+          const fields = inferFields(docs).map((f) => ({ ...f, nullable: true }));
+          const out = { fields: first ? mergeFields(known, fields) : fields, records: docs.map(toRecord) };
+          first = false;
+          docs = [];
+          return out;
+        };
+        for await (const doc of cursor) {
+          docs.push(doc);
+          if (docs.length >= STREAM_BATCH) yield batch();
+        }
+        // An empty result still says what its columns are.
+        if (docs.length > 0 || first) yield batch();
+      } finally {
+        await cursor.close().catch(() => undefined);
+      }
+    } catch (err) {
+      if (signal?.aborted) throw new CancelledError();
+      throw mapMongoError(err, ctx);
+    }
   }
 
   async runQuery(text: string, operation?: OperationOptions): Promise<ResultSet> {

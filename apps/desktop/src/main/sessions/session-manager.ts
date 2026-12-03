@@ -14,9 +14,12 @@ import {
   type ObjectRef,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type SshTunnelConfig,
+  type StatementAnalysis,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import type { ApplyChangesResult, ChangeFailure, ConnectionTestResult, SessionInfo } from "../../shared/ipc";
@@ -216,6 +219,31 @@ export class SessionManager {
     );
   }
 
+  /**
+   * Reads every record of `source` for an export, and hands the batches to
+   * `consume` (which writes them out). Adapters without `stream` are read
+   * page by page instead, which works for tables but not queries. A query
+   * must be a single statement that only reads data, since it runs again.
+   * Cancel it with `cancel(requestId)`; `consume` must stop when its
+   * signal aborts.
+   */
+  stream<T>(
+    connectionId: string,
+    source: StreamSource,
+    consume: (batches: AsyncIterable<RecordBatch>, signal: AbortSignal) => Promise<T>,
+    requestId?: string,
+  ): Promise<T> {
+    return this.call(
+      connectionId,
+      (a, signal) => {
+        if (source.kind === "query") checkStreamedQuery(a, this.sessions.get(connectionId)!.config, source.text);
+        const batches = a.stream ? a.stream(source, { signal }) : readPages(a, source as Extract<StreamSource, { kind: "read" }>, signal);
+        return consume(batches, signal);
+      },
+      { requestId },
+    );
+  }
+
   /** Stops a running call. Unknown or finished request ids are ignored. */
   cancel(requestId: string): void {
     this.requestOwners.get(requestId)?.requests.get(requestId)?.abort();
@@ -354,6 +382,48 @@ export function checkQuery(adapter: DatabaseAdapter, config: ConnectionConfig, t
       { detail: destructive.map((s) => `${s.destructive}\n  ${shorten(s.text)}`).join("\n") },
     );
   }
+}
+
+/** Rows per `read` when an adapter has no `stream`. */
+const EXPORT_PAGE_SIZE = 1000;
+
+async function* readPages(adapter: DatabaseAdapter, source: Extract<StreamSource, { kind: "read" }>, signal: AbortSignal): AsyncGenerator<RecordBatch> {
+  let cursor: string | undefined;
+  do {
+    const page = await adapter.read(
+      source.target,
+      {
+        limit: EXPORT_PAGE_SIZE,
+        ...(source.filters?.length ? { filters: source.filters } : {}),
+        ...(source.sort?.length ? { sort: source.sort } : {}),
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+      { signal },
+    );
+    yield { fields: page.fields, records: page.records };
+    cursor = page.nextCursor;
+  } while (cursor !== undefined);
+}
+
+/**
+ * Exporting a query runs it again, so it must be one statement that only
+ * reads: running anything else twice could change data twice.
+ */
+export function checkStreamedQuery(adapter: DatabaseAdapter, config: ConnectionConfig, text: string): void {
+  const statements = adapter.stream && adapter.analyzeQuery?.(text);
+  if (!statements) {
+    throw new TesseraError("unsupported", "Tessera can't export every row of a query on this database. Export the rows shown instead.");
+  }
+  if (statements.length !== 1) {
+    throw new TesseraError("invalid-input", "Only a single statement can be exported in full. Run it on its own, then export its result.");
+  }
+  const [statement] = statements as [StatementAnalysis];
+  if (statement.kind !== "read") {
+    throw new TesseraError("invalid-input", `Exporting every row would run this ${statement.command} again, which can change data. Export the rows shown instead.`, {
+      detail: shorten(statement.text),
+    });
+  }
+  checkQuery(adapter, config, text, false);
 }
 
 function describeSession({ config, adapter }: Session): SessionInfo {

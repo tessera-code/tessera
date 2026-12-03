@@ -26,7 +26,17 @@ export type Request =
    */
   | { op: "transaction"; statements: Statement[]; mustChange: boolean[] }
   /** The query editor: statements run one by one, each keeping at most `maxRows` rows. */
-  | { op: "script"; statements: string[]; maxRows: number };
+  | { op: "script"; statements: string[]; maxRows: number }
+  /** Starts reading a statement's rows, for export; resolves to its columns. One cursor at a time. */
+  | { op: "cursor"; statement: Statement }
+  /** The cursor's next rows, at most `count`. */
+  | { op: "fetch"; count: number };
+
+export interface FetchResult {
+  rows: SqlValue[][];
+  /** No rows are left; the cursor is closed. */
+  done: boolean;
+}
 
 export interface ColumnMeta {
   name: string;

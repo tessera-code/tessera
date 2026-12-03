@@ -16,9 +16,11 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { seedDatabases, type Table } from "./seed.js";
@@ -33,9 +35,11 @@ const capabilities: AdapterCapabilities = {
   schemas: false,
   // Lets the document editor be tried without a MongoDB server.
   documentEditing: true,
+  streaming: true,
 };
 
-const QUERY_HELP = "The memory adapter understands: SELECT * FROM <table>, SLEEP <ms>, FAIL <error-code>.";
+const SELECT_ALL = /^select\s+\*\s+from\s+(?:(\w+)\.)?(\w+)$/i;
+const QUERY_HELP ="The memory adapter understands: SELECT * FROM <table>, SLEEP <ms>, FAIL <error-code>.";
 
 /**
  * A fake relational database held in memory, for development and tests.
@@ -203,7 +207,7 @@ export class MemoryAdapter implements DatabaseAdapter {
       });
     }
 
-    const selectMatch = /^select\s+\*\s+from\s+(?:(\w+)\.)?(\w+)$/i.exec(statement);
+    const selectMatch = SELECT_ALL.exec(statement);
     if (selectMatch) {
       const ref: ObjectRef = { path: [selectMatch[1] ?? "demo", selectMatch[2]!], kind: "table" };
       const table = this.table(ref);
@@ -214,6 +218,30 @@ export class MemoryAdapter implements DatabaseAdapter {
     }
 
     throw new TesseraError("query-failed", `Unrecognised query. ${QUERY_HELP}`);
+  }
+
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    if (source.kind === "read") {
+      let cursor: string | undefined;
+      do {
+        const page = await this.read(
+          source.target,
+          { limit: MAX_PAGE_SIZE, ...(source.filters ? { filters: source.filters } : {}), ...(source.sort ? { sort: source.sort } : {}), ...(cursor ? { cursor } : {}) },
+          operation,
+        );
+        yield { fields: page.fields, records: page.records };
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      return;
+    }
+    const match = SELECT_ALL.exec(source.text.trim().replace(/;\s*$/, ""));
+    if (!match) throw new TesseraError("query-failed", `Only SELECT * FROM <table> can be streamed. ${QUERY_HELP}`);
+    const table = this.table({ path: [match[1] ?? "demo", match[2]!], kind: "table" });
+    for (let at = 0; at < table.rows.length; at += MAX_PAGE_SIZE) {
+      throwIfCancelled(operation?.signal);
+      yield { fields: table.fields, records: table.rows.slice(at, at + MAX_PAGE_SIZE).map((r) => ({ ...r })) };
+      await Promise.resolve();
+    }
   }
 
   private db(): Map<string, Map<string, Table>> {

@@ -23,10 +23,12 @@ import {
   type OperationOptions,
   type Page,
   type ReadOptions,
+  type RecordBatch,
   type RecordKey,
   type ResultSet,
   type StatementAnalysis,
   type StatementResult,
+  type StreamSource,
   type WriteResult,
 } from "@tessera/core";
 import { mapMssqlError, type ErrorContext } from "./errors.js";
@@ -38,6 +40,8 @@ import { columnType, exactSelect, toJsonSafe, type ColumnType } from "./values.j
 export const MAX_PAGE_SIZE = 1000;
 /** Rows kept per result in `runQuery`; the rest are dropped and the result is marked truncated. */
 export const MAX_QUERY_ROWS = 10_000;
+/** Rows per batch from `stream`. */
+const STREAM_BATCH = 1000;
 /** Keys per DELETE statement (SQL Server allows 2100 parameters per request). */
 const DELETE_BATCH = 500;
 /** Databases every server has, hidden from the tree. */
@@ -49,6 +53,7 @@ const capabilities: AdapterCapabilities = {
   queryLanguage: "sql",
   transactions: true,
   schemas: true,
+  streaming: true,
 };
 
 interface TableInfo {
@@ -328,6 +333,112 @@ export class MssqlAdapter implements DatabaseAdapter {
     return { results, durationMs: Math.round(performance.now() - started) };
   }
 
+  /**
+   * Streams rows on a pooled connection, pausing the request while batches
+   * wait to be written. Stopping early sends SQL Server an attention, which
+   * ends the statement.
+   */
+  async *stream(source: StreamSource, operation?: OperationOptions): AsyncGenerator<RecordBatch> {
+    const state = this.connected();
+    const signal = operation?.signal;
+    throwIfCancelled(signal);
+    const ctx = context(state.settings, source.kind === "read" ? "read" : "query");
+    const request = new sql.Request(state.pool);
+    request.stream = true;
+    request.arrayRowMode = true;
+    let known: { fields: Map<string, FieldInfo>; types: Map<string, ColumnType> } | undefined;
+    let text: string;
+    if (source.kind === "read") {
+      const [database, schema, table] = splitTable(source.target);
+      const info = await this.run(state, "read", () => this.tableInfo(state, source.target), signal);
+      assertColumns([...(source.filters ?? []), ...(source.sort ?? [])].map((x) => x.field), info.columns);
+      const params = new Params();
+      // Dates and long decimals are selected as text, so they come back exactly (as in read).
+      const columns = info.fields
+        .map((f) => {
+          const exact = exactSelect(info.types.get(f.name)!);
+          return exact ? `${exact.replace("{col}", ident(f.name))} AS ${ident(f.name)}` : ident(f.name);
+        })
+        .join(", ");
+      // Rows come in the table's own order unless the grid sorts them: sorting a whole table just to export it is slow.
+      text =
+        `SELECT ${columns} FROM ${qualified(database, schema, table)}` +
+        whereClause(source.filters, info.fields, params) +
+        (source.sort?.length ? orderClause(source.sort, [], []) : "");
+      bind(request, params.values);
+      known = { fields: new Map(info.fields.map((f) => [f.name, f])), types: info.types };
+    } else {
+      text = source.text;
+    }
+
+    const queue: RecordBatch[] = [];
+    let rows: DataRecord[] = [];
+    let fields: FieldInfo[] = [];
+    let names: string[] = [];
+    let types: (string | undefined)[] = [];
+    let sent = false;
+    let done = false;
+    let cancelled = false;
+    const errors: unknown[] = [];
+    let wake: (() => void) | undefined;
+    const notify = () => {
+      wake?.();
+      wake = undefined;
+    };
+    const push = () => {
+      queue.push({ fields, records: rows });
+      sent = true;
+      rows = [];
+      // Two batches waiting is enough: stop reading until they're written.
+      if (queue.length >= 2) request.pause();
+      notify();
+    };
+    request.on("recordset", (columns: StreamColumn[]) => {
+      names = resultNames(columns);
+      types = columns.map((c, i) => known?.types.get(names[i]!)?.name ?? c.type?.declaration);
+      fields = names.map((name, i) => known?.fields.get(name) ?? { name, type: columns[i]!.type?.declaration ?? "", nullable: true, isPrimaryKey: false });
+    });
+    request.on("row", (row: unknown[]) => {
+      rows.push(Object.fromEntries(names.map((name, i) => [name, toJsonSafe(row[i], types[i])])));
+      if (rows.length >= STREAM_BATCH) push();
+    });
+    request.on("error", (err: unknown) => errors.push(err));
+    request.on("done", () => {
+      // An empty result still says what its columns are.
+      if (rows.length > 0 || !sent) push();
+      done = true;
+      notify();
+    });
+    const onAbort = () => {
+      cancelled = true;
+      request.cancel();
+      notify();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (source.kind === "read") void request.query(text).catch(() => undefined);
+    else request.batch(text);
+
+    try {
+      for (;;) {
+        if (cancelled) throw new CancelledError();
+        const next = queue.shift();
+        if (next) {
+          if (queue.length < 2) request.resume();
+          yield next;
+          continue;
+        }
+        if (done) break;
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+      const failed = errors.find((e) => (e as { code?: string }).code !== "ECANCEL") ?? errors[0];
+      if (failed) throw mapMssqlError(failed, ctx);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      // Stopped early: end the statement, which returns its connection to the pool.
+      if (!done) request.cancel();
+    }
+  }
+
   // --- internals ---
 
   private connected(): State {
@@ -502,6 +613,17 @@ interface StreamColumn {
   nullable?: boolean;
 }
 
+/** A result's column names. They can repeat (`id` from two joined tables); all are kept, as id, id_2, …. */
+function resultNames(columns: StreamColumn[]): string[] {
+  const seen = new Map<string, number>();
+  return columns.map((c) => {
+    const base = c.name || "(no name)";
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base}_${n}`;
+  });
+}
+
 /**
  * One batch, streamed: each result set becomes a result (rows kept up to
  * MAX_QUERY_ROWS), and each statement that only changes rows becomes a
@@ -525,13 +647,7 @@ function runBatch(pool: sql.ConnectionPool, batch: string, signal: AbortSignal |
     signal?.addEventListener("abort", onAbort, { once: true });
 
     request.on("recordset", (columns: StreamColumn[]) => {
-      const seen = new Map<string, number>();
-      const names = columns.map((c) => {
-        const base = c.name || "(no name)";
-        const n = (seen.get(base) ?? 0) + 1;
-        seen.set(base, n);
-        return n === 1 ? base : `${base}_${n}`;
-      });
+      const names = resultNames(columns);
       const types = columns.map((c) => c.type?.declaration ?? "");
       const result: StatementResult = { fields: names.map((name, i) => ({ name, type: types[i]!, nullable: true, isPrimaryKey: false })), records: [] };
       results.push(result);

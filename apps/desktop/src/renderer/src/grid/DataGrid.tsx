@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { DataRecord, FieldInfo, Filter, ObjectInfo, ObjectRef, StatementResult } from "@tessera/core";
-import type { ApplyChangesResult, IpcError } from "../../../shared/ipc";
+import type { ApplyChangesResult, ExportSource, IpcError } from "../../../shared/ipc";
 import { Alert } from "../connections/ConnectionForm";
 import { Button, Dialog, Menu, Spinner, type MenuItem } from "../components/ui";
 import {
@@ -35,6 +35,8 @@ import { FilterBar } from "./FilterBar";
 import { clipboardText, displayCell, toTsv, type CellKind } from "./format";
 import { filterForValue, nextSort, sortRows, type Sort } from "./query-model";
 import { DocumentDialog } from "./DocumentDialog";
+import { ExportDialog, type ExportChoice } from "./ExportDialog";
+import { exportFileName } from "./export-model";
 import { KeyDialog } from "./KeyDialog";
 import { ReviewDialog } from "./ReviewDialog";
 import { cellCount, contains, moveSelection, rangeOf, rowSelection, selectedValues, type Selection } from "./selection";
@@ -156,35 +158,84 @@ export function DataGrid({
   const [sort, setSort] = useState<Sort>([]);
   const [filters, setFilters] = useState<Filter[]>([]);
   const data = useTableData(connectionId, target, sort, filters);
+  const name = target.path[target.path.length - 1];
+  const exporting = {
+    title: `Export ${name ?? "rows"} as CSV`,
+    fileName: exportFileName(name),
+    choices: (): ExportChoice[] => [
+      {
+        label: "All rows",
+        description: filters.length ? "Every row that matches the filters, in the grid's sort order." : sort.length ? "Every row, in the grid's sort order." : "Every row of the table.",
+        source: {
+          kind: "table",
+          connectionId,
+          target: { path: target.path, kind: target.kind },
+          ...(filters.length ? { filters } : {}),
+          ...(sort.length ? { sort } : {}),
+        },
+        approximateRows: filters.length ? undefined : info?.approximateCount,
+      },
+    ],
+  };
   return (
     <GridView
       data={data}
-      label={`Rows of ${target.path[target.path.length - 1]}`}
+      label={`Rows of ${name}`}
       sort={sort}
       onSortChange={setSort}
       filters={filters}
       onFiltersChange={setFilters}
       edit={{ connectionId, target, info, readOnly, transactional, documents, keys, onDirtyChange }}
+      exporting={exporting}
       onNotice={onNotice}
     />
   );
 }
 
-/** A query's result: read-only, sorted in memory (results are capped, so that stays fast). */
-export function ResultGrid({ result, onNotice }: { result: StatementResult; onNotice: (text: string) => void }) {
+/**
+ * A query's result: read-only, sorted in memory (results are capped, so that
+ * stays fast). `exportAll` runs the query again to export rows beyond the
+ * cap; without it, `whyNotAll` says why only the rows shown can be exported.
+ */
+export function ResultGrid({
+  result,
+  exportAll,
+  whyNotAll,
+  onNotice,
+}: {
+  result: StatementResult;
+  exportAll?: ExportSource | undefined;
+  whyNotAll?: string | undefined;
+  onNotice: (text: string) => void;
+}) {
   const [sort, setSort] = useState<Sort>([]);
   const rows = useMemo(() => sortRows(result.records, sort), [result.records, sort]);
   const data = useMemo<GridData>(
     () => ({ rows, fields: result.fields, done: true, capped: result.truncated === true, loading: false, loadMore: noop, retry: noop }),
     [rows, result.fields, result.truncated],
   );
+  const shown = result.records.length.toLocaleString();
+  const exporting = {
+    title: "Export the result as CSV",
+    fileName: exportFileName(undefined),
+    choices: (): ExportChoice[] => {
+      const asShown: ExportChoice = {
+        label: `Rows shown (${shown})`,
+        description: result.truncated ? (whyNotAll ?? "The rows the query editor kept; the query returned more.") : undefined,
+        source: { kind: "rows", fields: result.fields, records: rows },
+      };
+      if (!result.truncated || !exportAll) return [asShown];
+      return [{ label: "All rows", description: "Runs the query again on a connection of its own and writes every row it returns.", source: exportAll }, asShown];
+    },
+  };
   return (
     <GridView
       data={data}
       label="Query result"
       sort={sort}
       onSortChange={setSort}
-      cappedMessage={`Showing the first ${result.records.length.toLocaleString()} rows; the query returned more. Add a LIMIT or WHERE to see the rest.`}
+      cappedMessage={`Showing the first ${shown} rows; the query returned more. Add a LIMIT or WHERE to see the rest${exportAll ? ", or export them all" : ""}.`}
+      exporting={exporting}
       onNotice={onNotice}
     />
   );
@@ -208,6 +259,7 @@ function GridView({
   onFiltersChange,
   edit,
   cappedMessage,
+  exporting,
   onNotice,
 }: {
   data: GridData;
@@ -220,8 +272,11 @@ function GridView({
   /** Without it the grid is read-only. */
   edit?: GridEditing | undefined;
   cappedMessage?: string | undefined;
+  /** Offers "Export CSV…"; `choices` is read when the dialog opens. */
+  exporting?: { title: string; fileName: string; choices: () => ExportChoice[] } | undefined;
   onNotice: (text: string) => void;
 }) {
+  const [exportChoices, setExportChoices] = useState<ExportChoice[] | null>(null);
   const setSort = (next: Sort | ((s: Sort) => Sort)) => onSortChange(typeof next === "function" ? next(sort) : next);
   const setFilters = onFiltersChange && ((next: Filter[] | ((f: Filter[]) => Filter[])) => onFiltersChange(typeof next === "function" ? next(filters ?? []) : next));
   const [editingFilter, setEditingFilter] = useState<{ index: number | "new"; field?: string } | null>(null);
@@ -895,12 +950,33 @@ function GridView({
             {hiddenCount} hidden {hiddenCount === 1 ? "column" : "columns"} · show
           </button>
         )}
+        {exporting && (
+          <button
+            type="button"
+            className="hover:text-text"
+            onClick={() => setExportChoices(exporting.choices())}
+            title={pending > 0 ? "Export as CSV (what's saved in the database: staged changes aren't included)" : "Export as CSV"}
+          >
+            Export CSV…
+          </button>
+        )}
         {data.reload && (
           <button type="button" className="hover:text-text" onClick={data.reload} title="Reload rows (staged edits are kept)">
             Reload
           </button>
         )}
       </footer>
+      {exporting && exportChoices && (
+        <ExportDialog
+          title={exporting.title}
+          fileName={exporting.fileName}
+          choices={exportChoices}
+          onClose={() => {
+            setExportChoices(null);
+            scrollRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
 
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {viewing && viewingRow && (

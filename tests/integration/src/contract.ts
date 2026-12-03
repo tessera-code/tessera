@@ -8,6 +8,8 @@ import type {
   Filter,
   ObjectRef,
   ReadOptions,
+  RecordBatch,
+  StreamSource,
 } from "@tessera/core";
 import { CONTRACT_ROWS, NEW_ROW, type ContractRow } from "./dataset.js";
 
@@ -376,6 +378,67 @@ export function defineAdapterContract(
         const entry = await adapter.getKey!(target(), { [key()]: 5 });
         expect(entry.data).toEqual({ type: "hash", value: { name: "edited again" } });
         expect(entry.ttl).toBeGreaterThan(590);
+      });
+    });
+
+    describe("streaming (export)", () => {
+      const collect = async (source: StreamSource, signal?: AbortSignal): Promise<RecordBatch[]> => {
+        const batches: RecordBatch[] = [];
+        for await (const batch of adapter.stream!(source, signal ? { signal } : undefined)) batches.push(batch);
+        return batches;
+      };
+      const rowsOf = (batches: RecordBatch[]) => batches.flatMap((b) => b.records).map((r) => ({ id: r[key()], name: r["name"], score: r["score"] }));
+
+      it("offers stream exactly when it declares streaming", () => {
+        expect(typeof adapter.stream === "function").toBe(adapter.capabilities.streaming === true);
+      });
+
+      it("streams a whole table, with the values read returns", async (ctx) => {
+        if (!adapter.stream) return ctx.skip();
+        const batches = await collect({ kind: "read", target: target() });
+        expect([...rowsOf(batches)].sort((a, b) => byNumber(a.id, b.id))).toEqual(CONTRACT_ROWS);
+        expect(batches[0]?.fields.map((f) => f.name)).toEqual(expect.arrayContaining([key(), "name", "score"]));
+        expect(JSON.parse(JSON.stringify(batches))).toEqual(batches);
+      });
+
+      it("applies the grid's filters and sort", async (ctx) => {
+        if (!adapter.stream) return ctx.skip();
+        const batches = await collect({ kind: "read", target: target(), filters: [{ field: "score", op: "notNull" }], sort: [{ field: key(), direction: "desc" }] });
+        expect(rowsOf(batches).map((r) => r.id)).toEqual(CONTRACT_ROWS.filter((r) => r.score !== null).map((r) => r.id).reverse());
+      });
+
+      it("streams every row of a query", async (ctx) => {
+        if (!adapter.stream) return ctx.skip();
+        const batches = await collect({ kind: "query", text: fixture.queries.selectAll });
+        expect(rowsOf(batches)).toHaveLength(CONTRACT_ROWS.length);
+        expect(batches[0]?.fields.map((f) => f.name)).toEqual(expect.arrayContaining([key(), "name", "score"]));
+      });
+
+      it("still says what the fields are when nothing matches", async (ctx) => {
+        if (!adapter.stream) return ctx.skip();
+        const batches = await collect({ kind: "read", target: target(), filters: [{ field: key(), op: "eq", value: -1 }] });
+        expect(batches).toHaveLength(1);
+        expect(batches[0]?.records).toEqual([]);
+        expect(batches[0]?.fields.map((f) => f.name)).toEqual(expect.arrayContaining([key(), "name", "score"]));
+      });
+
+      it("can be stopped part way, leaving the connection working", async (ctx) => {
+        if (!adapter.stream) return ctx.skip();
+        for await (const batch of adapter.stream({ kind: "read", target: target() })) {
+          expect(batch.records.length).toBeGreaterThan(0);
+          break;
+        }
+        await expect(adapter.ping()).resolves.toBeUndefined();
+        expect(rowsOf(await collect({ kind: "read", target: target() }))).toHaveLength(CONTRACT_ROWS.length);
+      });
+
+      it("stops when its signal aborts, and reports a bad query as query-failed", async (ctx) => {
+        if (!adapter.stream) return ctx.skip();
+        const controller = new AbortController();
+        controller.abort();
+        await expectCode(collect({ kind: "read", target: target() }, controller.signal), "cancelled");
+        await expectCode(collect({ kind: "query", text: fixture.queries.invalid }), "query-failed");
+        await expect(adapter.ping()).resolves.toBeUndefined();
       });
     });
 
