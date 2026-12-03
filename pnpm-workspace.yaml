@@ -11,3 +11,5 @@ allowBuilds:
   protobufjs: false
   ssh2: false
   esbuild: true
+minimumReleaseAgeExclude:
+  - mssql@12.8.4

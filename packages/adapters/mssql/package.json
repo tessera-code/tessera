@@ -1,0 +1,23 @@
+{
+  "name": "@tessera/adapter-mssql",
+  "version": "0.0.0",
+  "private": true,
+  "description": "SQL Server and Azure SQL adapter for Tessera, using mssql (tedious).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tessera/core": "workspace:*",
+    "mssql": "^12.8.4"
+  },
+  "devDependencies": {
+    "@types/mssql": "^12.3.2"
+  }
+}

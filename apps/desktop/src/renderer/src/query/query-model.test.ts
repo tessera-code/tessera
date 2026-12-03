@@ -63,3 +63,14 @@ describe("MongoDB", () => {
     );
   });
 });
+
+describe("SQL Server", () => {
+  const caps: AdapterCapabilities = { model: "relational", queryLanguage: "sql", transactions: true, schemas: true };
+  it("writes T-SQL: brackets, TOP, and no dbo", () => {
+    expect(sqlDialect("mssql")).toEqual({ tsql: true });
+    expect(sqlName("Order Items", "mssql")).toBe("[Order Items]");
+    expect(qualifiedName({ path: ["shop", "dbo", "orders"], kind: "table" }, "mssql", caps)).toBe("orders");
+    expect(qualifiedName({ path: ["shop", "Sales", "orders"], kind: "table" }, "mssql", caps)).toBe("[Sales].orders");
+    expect(selectStatement({ path: ["shop", "dbo", "Order Items"], kind: "table" }, "mssql", caps)).toBe("SELECT TOP 100 *\nFROM shop.dbo.[Order Items];\n");
+  });
+});

@@ -21,6 +21,7 @@ export function sqlDialect(engine: EngineId | undefined): SqlDialect {
   if (engine === "postgres") return { dollarQuotes: true };
   if (engine === "mysql") return { mysql: true, backticks: true };
   if (engine === "sqlite") return { sqlite: true };
+  if (engine === "mssql") return { tsql: true };
   return {};
 }
 
@@ -29,16 +30,17 @@ const SIMPLE_NAME = /^[a-z_][a-z0-9_]*$/;
 /** A name as SQL needs it: bare when it's simple lower case, otherwise quoted. */
 export function sqlName(name: string, engine?: EngineId): string {
   if (SIMPLE_NAME.test(name)) return name;
+  if (engine === "mssql") return `[${name.replaceAll("]", "]]")}]`;
   return engine === "mysql" ? `\`${name.replaceAll("`", "``")}\`` : `"${name.replaceAll('"', '""')}"`;
 }
 
 /**
  * How a query refers to an object: without the database (queries run in the
- * connection's database), and without the default schema `public`.
+ * connection's database), and without the default schema (`public`, or `dbo` on SQL Server).
  */
 export function qualifiedName(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
   const parts = capabilities?.schemas ? ref.path.slice(1) : ref.path;
-  const shown = parts.length === 2 && parts[0] === "public" ? parts.slice(1) : parts;
+  const shown = parts.length === 2 && (parts[0] === "public" || (engine === "mssql" && parts[0] === "dbo")) ? parts.slice(1) : parts;
   return shown.map((p) => sqlName(p, engine)).join(".");
 }
 
@@ -50,6 +52,8 @@ export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?
     return `db.getSiblingDB(${JSON.stringify(database)})${target}.find({}).limit(100)\n`;
   }
   if (capabilities && capabilities.queryLanguage !== "sql") return "";
+  // SQL Server: TOP instead of LIMIT, and the full name, since one connection reaches every database.
+  if (engine === "mssql") return `SELECT TOP 100 *\nFROM ${ref.path.map((p) => sqlName(p, engine)).join(".")};\n`;
   return `SELECT *\nFROM ${qualifiedName(ref, engine, capabilities)}\nLIMIT 100;\n`;
 }
 

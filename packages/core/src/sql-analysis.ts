@@ -19,6 +19,33 @@ export interface SqlDialect {
   mysql?: boolean;
   /** SQLite: `[name]` and ``` `name` ``` identifiers, and `;` inside CREATE TRIGGER … BEGIN … END bodies. */
   sqlite?: boolean;
+  /**
+   * SQL Server (T-SQL): `[name]` identifiers, and `GO` lines between batches.
+   * Semicolons are optional in T-SQL, so a "statement" here can hold several:
+   * every write and destructive keyword in it counts, not only the first.
+   */
+  tsql?: boolean;
+}
+
+/** A `GO` line: sqlcmd's and SSMS's batch separator (optionally with a repeat count). */
+const GO_LINE = /^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\n]*)?$/i;
+
+/**
+ * T-SQL text as the batches sent to the server one at a time: split at `GO`
+ * lines, as sqlcmd and SSMS do (a line holding only GO, even inside a
+ * comment). Empty batches are dropped.
+ */
+export function splitTsqlBatches(sql: string): string[] {
+  const batches: string[] = [];
+  let current: string[] = [];
+  for (const line of sql.split(/\r?\n/)) {
+    if (GO_LINE.test(line)) {
+      batches.push(current.join("\n"));
+      current = [];
+    } else current.push(line);
+  }
+  batches.push(current.join("\n"));
+  return batches.filter((b) => b.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, "").trim() !== "");
 }
 
 interface Token {
@@ -85,7 +112,7 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
       }
       tokens.push({ type: "string", value: sql.slice(i + 1, j), depth });
       i = j + 1;
-    } else if (dialect.sqlite && c === "[") {
+    } else if ((dialect.sqlite || dialect.tsql) && c === "[") {
       const end = sql.indexOf("]", i + 1);
       const close = end < 0 ? n : end;
       tokens.push({ type: "ident", value: sql.slice(i + 1, close), depth });
@@ -105,10 +132,23 @@ export function splitSql(sql: string, dialect: SqlDialect = {}): RawStatement[] 
       const close = end < 0 ? n : end;
       tokens.push({ type: "string", value: sql.slice(i + tag.length, close), depth });
       i = end < 0 ? n : end + tag.length;
-    } else if (/[A-Za-z_]/.test(c)) {
+    } else if (/[A-Za-z_]/.test(c) || (dialect.tsql && (c === "@" || c === "#"))) {
+      // T-SQL names can start with @ (variables) or # (temporary tables).
       let j = i + 1;
-      while (j < n && /[\w$]/.test(sql[j]!)) j++;
-      tokens.push({ type: "word", value: sql.slice(i, j).toUpperCase(), depth });
+      while (j < n && (dialect.tsql ? /[\w$@#]/ : /[\w$]/).test(sql[j]!)) j++;
+      const word = sql.slice(i, j).toUpperCase();
+      // T-SQL: a GO line ends the batch, like a semicolon.
+      if (dialect.tsql && word === "GO") {
+        const lineStart = sql.lastIndexOf("\n", i - 1) + 1;
+        const lineEnd = sql.indexOf("\n", i) < 0 ? n : sql.indexOf("\n", i);
+        if (GO_LINE.test(sql.slice(lineStart, lineEnd).replace(/\r$/, ""))) {
+          finish(lineStart);
+          start = lineEnd;
+          i = lineEnd;
+          continue;
+        }
+      }
+      tokens.push({ type: "word", value: word, depth });
       i = j;
     } else if (c === ";" && dialect.sqlite && inTriggerBody(tokens)) {
       tokens.push({ type: "punct", value: c, depth });
@@ -166,12 +206,12 @@ function nameAfter(tokens: Token[], at: number): string {
   const parts: string[] = [];
   for (let i = at; i < tokens.length; i++) {
     const t = tokens[i]!;
-    if (t.type === "ident" || (t.type === "word" && !["ONLY", "FROM", "SET", "WHERE", "USING", "AS"].includes(t.value))) {
+    if (t.type === "ident" || (t.type === "word" && !["ONLY", "FROM", "TABLE", "SET", "WHERE", "USING", "AS"].includes(t.value))) {
       parts.push(t.type === "word" ? t.value.toLowerCase() : t.value);
       if (tokens[i + 1]?.value !== ".") break;
       i++;
     } else if (parts.length) break;
-    else if (t.type === "word" && (t.value === "ONLY" || t.value === "FROM")) continue;
+    else if (t.type === "word" && (t.value === "ONLY" || t.value === "FROM" || t.value === "TABLE")) continue;
     else break;
   }
   return parts.join(".") || "the table";
@@ -235,10 +275,107 @@ function classify(tokens: Token[]): Pick<StatementAnalysis, "command" | "kind"> 
 /** Every statement in `sql`, classified. Comment-only input gives an empty list. */
 export function analyzeSql(sql: string, dialect: SqlDialect = {}): StatementAnalysis[] {
   return splitSql(sql, dialect).map(({ text, tokens }) => {
-    const { command, kind } = classify(tokens);
-    const destructive = destructiveReason(tokens, command);
+    const { command, kind } = dialect.tsql ? classifyTsql(tokens) : classify(tokens);
+    const destructive = dialect.tsql ? tsqlDestructiveReason(tokens) : destructiveReason(tokens, command);
     return destructive ? { text, command, kind, destructive } : { text, command, kind };
   });
+}
+
+// --- T-SQL: statements without semicolons ---
+
+/** Words that change data or the database wherever they appear in a T-SQL batch. */
+const TSQL_WRITE_WORDS = new Set([
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "CREATE",
+  "ALTER",
+  "DROP",
+  "TRUNCATE",
+  "EXEC",
+  "EXECUTE",
+  "GRANT",
+  "REVOKE",
+  "DENY",
+  "BACKUP",
+  "RESTORE",
+  "DBCC",
+  "BULK",
+  "KILL",
+  "SHUTDOWN",
+  "RECONFIGURE",
+  "INTO",
+]);
+const TSQL_CONTROL = new Set(["BEGIN", "COMMIT", "ROLLBACK", "SAVE", "SET", "USE", "DECLARE", "PRINT", "IF", "WHILE", "WAITFOR", "END"]);
+/** Words that start a new T-SQL statement, so a DELETE's WHERE must come before them. SET is left out: UPDATE … SET. */
+const TSQL_STATEMENT_START = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "CREATE",
+  "ALTER",
+  "DROP",
+  "TRUNCATE",
+  "EXEC",
+  "EXECUTE",
+  "DECLARE",
+  "IF",
+  "WHILE",
+  "BEGIN",
+  "PRINT",
+  "USE",
+  "RETURN",
+  "GRANT",
+  "WITH",
+]);
+const SET_OPERATORS = new Set(["UNION", "ALL", "EXCEPT", "INTERSECT"]);
+
+/** Whether the word at `i` starts a new statement (not e.g. the SELECT of INSERT … SELECT or UNION SELECT). */
+function startsTsqlStatement(tokens: Token[], i: number, depth: number): boolean {
+  const t = tokens[i]!;
+  if (t.type !== "word" || t.depth !== depth || !TSQL_STATEMENT_START.has(t.value) || isClause(tokens, i)) return false;
+  const prev = tokens[i - 1];
+  if (t.value === "SELECT" && prev?.type === "word" && (SET_OPERATORS.has(prev.value) || prev.value === "AS")) return false;
+  if (t.value === "SELECT" && prev?.type === "punct" && prev.value === ")") return false; // INSERT INTO t (a, b) SELECT …
+  return true;
+}
+
+function classifyTsql(tokens: Token[]): Pick<StatementAnalysis, "command" | "kind"> {
+  const first = tokens.find((t) => !(t.type === "punct" && t.value === "("));
+  const command = first?.type === "word" ? first.value : "?";
+  const writes = tokens.some((t, i) => t.type === "word" && TSQL_WRITE_WORDS.has(t.value) && !isClause(tokens, i));
+  // A procedure called by name alone (sp_who, xp_cmdshell …) may change anything.
+  if (writes || /^(SP|XP)_/.test(command)) return { command, kind: "write" };
+  if (TSQL_CONTROL.has(command)) return { command, kind: "control" };
+  if (READ_COMMANDS.has(command)) return { command, kind: "read" };
+  return { command, kind: "write" };
+}
+
+/** The first destructive statement anywhere in a T-SQL batch, with why. */
+function tsqlDestructiveReason(tokens: Token[]): string | undefined {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.type !== "word" || isClause(tokens, i)) continue;
+    // Where this statement ends: the next word that starts another, at the same depth.
+    let end = i + 1;
+    while (end < tokens.length && !startsTsqlStatement(tokens, end, t.depth)) end++;
+    const statement = tokens.slice(i, end);
+    if (t.value === "DROP" && startsTsqlStatement(tokens, i, t.depth)) return destructiveReason(statement, "DROP");
+    if (t.value === "TRUNCATE") return destructiveReason(statement, "TRUNCATE");
+    if (t.value === "ALTER") {
+      const reason = destructiveReason(statement.map((x) => ({ ...x, depth: x.depth - t.depth })), "ALTER");
+      if (reason) return reason;
+    }
+    if ((t.value === "DELETE" || t.value === "UPDATE") && !hasWhere(statement, 0, t.depth)) {
+      return t.value === "DELETE"
+        ? `DELETE without WHERE removes every row of ${nameAfter(statement, 1)}.`
+        : `UPDATE without WHERE changes every row of ${nameAfter(statement, 1)}.`;
+    }
+  }
+  return undefined;
 }
 
 /**

@@ -136,3 +136,41 @@ describe("SQLite dialect", () => {
     expect(kinds).toEqual(["read", "read", "write", "write", "write"]);
   });
 });
+
+describe("T-SQL dialect", () => {
+  const ts = { tsql: true };
+  const analyze = (sql: string) => analyzeSql(sql, ts).map((s) => [s.command, s.kind, s.destructive ?? null]);
+
+  it("splits at GO lines, reads [names], @variables and #temp tables", () => {
+    expect(analyze("SELECT * FROM [order items]\nGO\nSELECT @x, * FROM #tmp\ngo 2\nPRINT 'GO'")).toEqual([
+      ["SELECT", "read", null],
+      ["SELECT", "read", null],
+      ["PRINT", "control", null],
+    ]);
+  });
+
+  it("finds writes and destructive statements anywhere in a batch without semicolons", () => {
+    expect(analyze("SELECT 1\nDELETE FROM t\nSELECT * FROM u WHERE x = 1")).toEqual([["SELECT", "write", "DELETE without WHERE removes every row of t."]]);
+    expect(analyze("SELECT 1 UPDATE t SET a = 1")).toEqual([["SELECT", "write", "UPDATE without WHERE changes every row of t."]]);
+    expect(analyze("UPDATE t SET a = 1 WHERE id = 2 SELECT 1")).toEqual([["UPDATE", "write", null]]);
+    expect(analyze("DELETE t FROM t JOIN u ON u.id = t.id WHERE u.gone = 1")).toEqual([["DELETE", "write", null]]);
+    expect(analyze("SELECT 1 DROP TABLE dbo.t")[0]?.[2]).toMatch(/DROP TABLE/);
+    expect(analyze("TRUNCATE TABLE dbo.t")[0]?.[2]).toMatch(/every row of dbo\.t/);
+    expect(analyze("INSERT INTO t (a) SELECT a FROM u")).toEqual([["INSERT", "write", null]]);
+    expect(analyze("SELECT a INTO #copy FROM t")).toEqual([["SELECT", "write", null]]);
+    expect(analyze("sp_who")).toEqual([["SP_WHO", "write", null]]);
+    expect(analyze("BEGIN TRAN; SET NOCOUNT ON; DECLARE @n int = 1")).toEqual([
+      ["BEGIN", "control", null],
+      ["SET", "control", null],
+      ["DECLARE", "control", null],
+    ]);
+  });
+
+  it("splits text into batches for the server at GO lines only", async () => {
+    const { splitTsqlBatches } = await import("./sql-analysis.js");
+    expect(splitTsqlBatches("DECLARE @a int = 1; SELECT @a;\nGO\n\n-- just a comment\nGO 3\nCREATE VIEW v AS SELECT 1 AS one\r\ngo")).toEqual([
+      "DECLARE @a int = 1; SELECT @a;",
+      "CREATE VIEW v AS SELECT 1 AS one",
+    ]);
+  });
+});
