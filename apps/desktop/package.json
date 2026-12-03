@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@tessera/ssh": "workspace:*",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
@@ -40,7 +41,6 @@
     "@tessera/adapter-redis": "workspace:*",
     "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*",
-    "@tessera/ssh": "workspace:*",
     "electron-updater": "^6.8.11",
     "monaco-editor": "^0.58.0",
     "mysql2": "^3.26.0",

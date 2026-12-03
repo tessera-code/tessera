@@ -44,7 +44,9 @@ export default defineConfig({
       rollupOptions: {
         // ssh2 (SSH tunnels) tries optional native speed-ups and falls back to plain
         // JavaScript when they can't load. They're never built (see pnpm-workspace.yaml),
-        // so they stay out of the bundle and the fallback is used.
+        // so they stay out of the bundle and the fallback is used. @tessera/ssh is a
+        // devDependency for the same reason: it's bundled, and electron-builder would
+        // otherwise try to compile ssh2's native add-ons for the packaged app.
         external: ["cpu-features", /\.node$/],
       },
     },
