@@ -1,0 +1,48 @@
+{
+  // Debugging Tessera in VS Code. See "Debugging" in CONTRIBUTING.md.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Starts the app in dev mode with source maps; breakpoints in src/main and packages/** hit.
+      "name": "App: main process",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/apps/desktop",
+      "runtimeExecutable": "${workspaceFolder}/apps/desktop/node_modules/.bin/electron-vite",
+      "windows": { "runtimeExecutable": "${workspaceFolder}/apps/desktop/node_modules/.bin/electron-vite.cmd" },
+      "runtimeArgs": ["--sourcemap", "--remoteDebuggingPort", "9222"],
+      "outputCapture": "std",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      // Attaches to the window's UI (React code in src/renderer), once the app is running.
+      "name": "App: renderer (UI)",
+      "type": "chrome",
+      "request": "attach",
+      "port": 9222,
+      "webRoot": "${workspaceFolder}/apps/desktop/src/renderer",
+      "timeout": 60000,
+      "presentation": { "hidden": true }
+    },
+    {
+      // Runs the test file open in the editor, stopping at breakpoints in it and in the code it tests.
+      "name": "Tests: current file",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": ["run", "${fileBasename}", "--no-file-parallelism"],
+      "cwd": "${fileDirname}",
+      "autoAttachChildProcesses": true,
+      "smartStep": true,
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "App: main + renderer",
+      "configurations": ["App: main process", "App: renderer (UI)"],
+      "stopAll": true
+    }
+  ]
+}

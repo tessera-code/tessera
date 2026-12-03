@@ -19,6 +19,63 @@ Before opening a PR, run:
 pnpm lint && pnpm typecheck && pnpm test
 ```
 
+## Debugging
+
+The app has three kinds of code, and each is debugged differently:
+
+| Code | Runs in | How to debug |
+|---|---|---|
+| `apps/desktop/src/main`, `packages/**` (adapters, core, ssh) | Electron's main process (Node) | VS Code: **App: main process** |
+| `apps/desktop/src/renderer` (React UI) | The window | DevTools, or VS Code: **App: main + renderer** |
+| `*.test.ts` | Vitest (Node) | VS Code: **Tests: current file** |
+
+The VS Code configurations are in [`.vscode/launch.json`](.vscode/launch.json); pick one in
+the Run and Debug view (Ctrl+Shift+D) and press F5.
+
+- **Main process.** **App: main process** starts the app in dev mode with source maps. Set
+  breakpoints anywhere in `src/main` or in an adapter, e.g. in `SessionManager.read` to see
+  every table read. `console.log` from the main process prints in the terminal (or VS Code's
+  Debug Console), not in DevTools.
+- **UI.** In the running app, **View → Toggle Developer Tools** (Ctrl+Shift+I) opens Chrome
+  DevTools: Elements, Console, and Sources (Ctrl+P finds a file such as `DataGrid.tsx`) for
+  breakpoints. The compound **App: main + renderer** does both from VS Code.
+- **IPC.** Every UI call goes `window.tessera` (preload) → a handler in `src/main/ipc.ts` →
+  usually `SessionManager` → the adapter. In DevTools' Console you can call the bridge
+  directly, e.g. `await window.tessera.db.engines()`; every call resolves to
+  `{ ok: true, value }` or `{ ok: false, error }`.
+- **Tests.** Open a test file and run **Tests: current file**: it stops at breakpoints in the
+  test and in the code under test. Or run one file from a terminal:
+  `pnpm --filter @tessera/desktop exec vitest run edits` (a part of the file name is enough);
+  `vitest` without `run` watches and reruns on save.
+- **Without a database server.** The `memory` engine (development builds only) is a fake
+  database with sample data, and SQLite needs only a file, so most features can be tried
+  without Docker. Settings and saved connections live in the app's user-data folder. To keep
+  experiments away from your own connections, build (`pnpm build`) and start the app with a
+  folder of its own: `pnpm --filter @tessera/desktop exec electron . --user-data-dir=<folder>`.
+
+## Writing tests
+
+Tests sit next to the code as `*.test.ts` and run with [Vitest](https://vitest.dev/).
+
+- **UI logic lives in plain modules**, so it can be tested without rendering React: each
+  component keeps its rules in a `*-model.ts` file (`connections/form-model.ts`,
+  `grid/edits.ts`, `query/query-model.ts`, `grid/export-model.ts`). Put new logic there and
+  test it; components stay thin and aren't unit-tested.
+- **Main-process services** are tested with real collaborators where that's cheap: the
+  `memory` adapter instead of a database (see `sessions/session-manager.test.ts`), temporary
+  folders for files (see `storage/settings-store.test.ts`). Fake only what is slow or
+  external (the keychain, network, dialogs), by passing it in through the constructor.
+- **Adapters** have `unit.test.ts` for pure helpers (parsing options, building SQL). How they
+  behave against a real database is tested once for all engines by the contract in
+  [`tests/integration`](tests/integration/README.md); engine-only behaviour goes in
+  `adapters/<engine>.specific.test.ts` there.
+- **What makes a test useful:** it states a behaviour a user or caller relies on, in its name
+  (`"refuses writes on read-only connections"`), and fails if that behaviour breaks, not when
+  the code is merely rearranged. Check error *codes* (`toMatchObject({ code: "not-found" })`),
+  since the UI acts on them. Cover the edges: empty input, NULLs, cancelling, a missing file.
+- A good first exercise: pick a model module, read its tests, then change one rule and watch
+  which tests fail.
+
 ## Workflow
 
 - **One issue, one branch, one PR.** Name the branch `<type>/<issue>-<short-name>`, for
