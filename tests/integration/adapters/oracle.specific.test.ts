@@ -95,7 +95,7 @@ describe.skipIf(!available)("oracle adapter specifics", () => {
       /`);
     expect(results.map((r) => (r.fields.length ? r.records : r.affected))).toEqual([
       2,
-      [{ A: 1, A_2: 2 }],
+      [{ A: 1, A_1: 2 }], // oracledb names a repeated column A_1
       [{ X: 1 }, { X: 2 }],
       [{ DBMS_OUTPUT: "hello" }, { DBMS_OUTPUT: "updated 2" }],
       [{ Q: "it's", TOTAL: 30 }],

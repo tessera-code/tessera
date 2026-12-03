@@ -55,6 +55,8 @@ const DELETE_BATCH = 500;
 /** Lines of DBMS_OUTPUT shown after a PL/SQL block. */
 const MAX_OUTPUT_LINES = 10_000;
 const DIALECT = { oracle: true };
+/** How long a cancelled query editor call may take to stop before its session is closed. */
+const CANCEL_GRACE_MS = 1500;
 
 /**
  * Every session uses ISO formats, so dates read and written as text round
@@ -384,28 +386,42 @@ export class OracleAdapter implements DatabaseAdapter {
     }
     const connection = session.connection;
     let cancelled = false;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    let abandon: () => void = () => undefined;
+    const abandoned = new Promise<never>((_, reject) => {
+      abandon = () => reject(new CancelledError());
+    });
+    abandoned.catch(() => undefined);
     const onAbort = () => {
       cancelled = true;
       connection.break().catch(() => undefined);
+      // Oracle only notices the interrupt between steps of its work, so a
+      // PL/SQL call such as DBMS_SESSION.SLEEP runs on. Then the session is
+      // closed instead (the next run opens a new one) and the run stops at once.
+      giveUp = setTimeout(() => {
+        this.dropQuerySession(state, true);
+        abandon();
+      }, CANCEL_GRACE_MS);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     const results: StatementResult[] = [];
-    try {
+    const work = (async () => {
       for (const statement of statements) {
         throwIfCancelled(signal);
         results.push(...(await runStatement(session, statement)));
       }
+    })();
+    work.catch(() => undefined);
+    try {
+      await Promise.race([work, abandoned]);
     } catch (err) {
       if (cancelled) throw new CancelledError();
       const mapped = mapOracleError(err, ctx);
       // A lost session is replaced on the next run.
-      if (isTesseraError(mapped) && mapped.code === "unreachable" && state.query) {
-        const lost = state.query;
-        delete state.query;
-        lost.then((q) => q.connection.close()).catch(() => undefined);
-      }
+      if (isTesseraError(mapped) && mapped.code === "unreachable") this.dropQuerySession(state, false);
       throw mapped;
     } finally {
+      clearTimeout(giveUp);
       signal?.removeEventListener("abort", onAbort);
     }
     if (cancelled) throw new CancelledError();
@@ -480,6 +496,22 @@ export class OracleAdapter implements DatabaseAdapter {
         throw err;
       }
     });
+  }
+
+  /**
+   * Forgets the query editor's session, so the next run opens a new one.
+   * `now`: close its socket at once, even in the middle of a call.
+   */
+  private dropQuerySession(state: State, now: boolean): void {
+    const query = state.query;
+    if (!query) return;
+    delete state.query;
+    query
+      .then(({ connection }) => {
+        if (now) closeSocket(connection);
+        return connection.close();
+      })
+      .catch(() => undefined);
   }
 
   private querySession(state: State): Promise<QuerySession> {
@@ -642,7 +674,7 @@ async function runStatement(session: QuerySession, statement: StatementAnalysis)
   for (const implicit of (result.implicitResults ?? []) as unknown[]) {
     if (implicit && typeof (implicit as oracledb.ResultSet<unknown[]>).getRows === "function") results.push(await readResultSet(implicit as oracledb.ResultSet<unknown[]>));
   }
-  if (!result.resultSet && result.rowsAffected !== undefined && !plsql) results.push({ fields: [], records: [], affected: result.rowsAffected });
+  if (!result.resultSet && result.rowsAffected !== undefined && !plsql && !DDL.has(command)) results.push({ fields: [], records: [], affected: result.rowsAffected });
   if (plsql || command === "CALL" || command === "EXEC" || command === "EXECUTE") {
     const output = await dbmsOutput(connection);
     if (output.length) {
@@ -653,6 +685,20 @@ async function runStatement(session: QuerySession, statement: StatementAnalysis)
     }
   }
   return results;
+}
+
+/**
+ * Closes a Thin mode connection's socket at once. node-oracledb has no
+ * public way to do this while a call is running (close() waits for it), so
+ * this reaches into its internals, and does nothing if they change.
+ */
+function closeSocket(connection: oracledb.Connection): void {
+  const nscon = (connection as unknown as { _impl?: { nscon?: { disconnect?: (type?: number) => void } } })._impl?.nscon;
+  try {
+    nscon?.disconnect?.(0x40); // NSFIMM: immediate close
+  } catch {
+    // Already closed.
+  }
 }
 
 /** Lines printed with DBMS_OUTPUT since the last call, read in one round trip. */
