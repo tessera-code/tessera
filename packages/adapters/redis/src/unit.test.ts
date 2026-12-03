@@ -206,9 +206,11 @@ describe("query results", () => {
     expect(toResults(["ZRANGE", "z", "0", "-1", "withscores"], [b("m"), b("1.5")])[0]!.records).toEqual([{ member: "m", score: 1.5 }]);
     const scanned = toResults(["SCAN", "0"], [b("17"), [b("a"), b("b")]])[0]!;
     expect(scanned).toMatchObject({ records: [{ key: "a" }, { key: "b" }], note: "Next cursor: 17" });
-    const found = toResults(["FT.SEARCH", "idx", "*"], ["2", b("t:1"), [b("name"), b("one")], b("t:2"), [b("name"), b("two")]])[0]!;
-    expect(found).toMatchObject({ records: [{ key: "t:1", name: "one" }, { key: "t:2", name: "two" }], note: "2 matches in all" });
-    expect(found.fields.map((f) => f.name)).toEqual(["key", "name"]);
+    const found = toResults(["FT.SEARCH", "idx", "*"], ["2", b("t:1"), [b("name"), b("one"), b("score"), b("1.5")], b("t:2"), [b("name"), b("two")]])[0]!;
+    expect(found).toMatchObject({ records: [{ key: "t:1", name: "one", score: 1.5 }, { key: "t:2", name: "two" }], note: "2 matches in all" });
+    expect(found.fields.map((f) => f.name)).toEqual(["key", "name", "score"]);
+    // With WITHSCORES the search's own score takes the column, and a field called score moves aside.
+    expect(toResults(["FT.SEARCH", "idx", "*", "WITHSCORES"], ["1", b("t:1"), b("0.5"), [b("score"), b("2")]])[0]!.records).toEqual([{ key: "t:1", score: 0.5, "@score": 2 }]);
     expect(toResults(["XRANGE", "s", "-", "+"], [[b("1-0"), [b("id"), b("x")]]])[0]!.records).toEqual([{ id: "1-0", "@id": "x" }]);
     expect(toResults(["GET", "a"], null)[0]!.records).toEqual([{ value: null }]);
     expect(toResults(["LRANGE", "l", "0", "-1"], [b("a"), b("b")])[0]!.records).toEqual([{ value: "a" }, { value: "b" }]);

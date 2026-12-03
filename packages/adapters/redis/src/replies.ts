@@ -130,7 +130,7 @@ export function toResults(args: readonly string[], reply: unknown): StatementRes
         while (i < reply.length) {
           const row: DataRecord = { key: text(reply[i++]) };
           if (scores) row["score"] = value(reply[i++]);
-          if (content && Array.isArray(reply[i])) Object.assign(row, fieldsRecord(reply[i++], ["key", "score"]));
+          if (content && Array.isArray(reply[i])) Object.assign(row, fieldsRecord(reply[i++], scores ? ["key", "score"] : ["key"]));
           rows.push(row);
         }
         const total = plain(reply[0]);
