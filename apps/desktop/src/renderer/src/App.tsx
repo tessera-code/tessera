@@ -242,6 +242,7 @@ export function App() {
                 onDisconnect={() => void disconnect(c.id)}
                 onEdit={() => setView({ kind: "edit", id: c.id })}
                 onDirtyChange={onDirtyFor(c.id)}
+                peers={all.filter((p) => p.engine === c.engine && (p.id === c.id || statusOf(p.id).state === "connected"))}
               />
             </div>
           ))}

@@ -17,6 +17,7 @@ export function Navigator({
   selected,
   onOpen,
   onOpenQuery,
+  onCompare,
   onCopy,
 }: {
   connectionId: string;
@@ -25,6 +26,8 @@ export function Navigator({
   onOpen: (ref: ObjectRef, tab: ObjectTab) => void;
   /** Opens a query tab that selects from the object; absent for engines without SQL. */
   onOpenQuery?: ((ref: ObjectRef) => void) | undefined;
+  /** Opens schema compare with this schema as the target; absent for engines without it. */
+  onCompare?: ((ref: ObjectRef) => void) | undefined;
   onCopy: (text: string, what: string) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -106,6 +109,7 @@ export function Navigator({
       items.push({ label: "View structure", onSelect: () => onOpen(ref, "structure") });
       if (onOpenQuery) items.push({ label: "Open in query editor", onSelect: () => onOpenQuery(ref) });
     }
+    if (onCompare && ref.kind === "schema") items.push({ label: "Compare schema…", onSelect: () => onCompare(ref) });
     if (ref.hasChildren) {
       items.push(open ? { label: "Collapse", onSelect: () => collapse(key) } : { label: "Expand", onSelect: () => expand(key) });
       items.push({ label: "Refresh", onSelect: () => void refresh(key) });

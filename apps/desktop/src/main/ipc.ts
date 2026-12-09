@@ -26,6 +26,7 @@ import {
   recordsSchema,
   requestIdSchema,
   runQueryOptionsSchema,
+  schemaLocationSchema,
 } from "./ipc-schemas";
 import type { ExportService } from "./export/export-service";
 import type { SessionManager } from "./sessions/session-manager";
@@ -155,6 +156,7 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
     sessions.putKey(connectionId, target, key, entry),
   );
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
+  handle(IpcChannel.dbCompareSchemas, [schemaLocationSchema, schemaLocationSchema], (source, target) => sessions.compareSchemas(source, target));
 
   // CSV export (see ExportService).
   handle(IpcChannel.exportsCsv, [csvExportRequestSchema], (request) => exports.csv(request));

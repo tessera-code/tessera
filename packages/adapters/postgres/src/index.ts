@@ -16,6 +16,7 @@ import {
   type DataRecord,
   type FieldInfo,
   type IndexInfo,
+  type MigrationScript,
   type Namespace,
   type ObjectInfo,
   type ObjectRef,
@@ -25,6 +26,10 @@ import {
   type RecordBatch,
   type RecordKey,
   type ResultSet,
+  type SchemaDiff,
+  type SchemaSnapshot,
+  type SchemaTable,
+  type SchemaView,
   type StatementAnalysis,
   type StatementResult,
   type StreamSource,
@@ -32,6 +37,8 @@ import {
 } from "@tessera/core";
 import { changeStatements, inlineSql, prepareValue } from "./changes.js";
 import { mapPgError, type ErrorContext } from "./errors.js";
+import { migrationScript, objectDdl } from "./migration.js";
+import { readSchema } from "./schema.js";
 import { connectionFields, describeServer, parseSettings, poolConfig, type PostgresSettings } from "./options.js";
 import { assertColumns, ident, keyCondition, orderClause, Params, qualified, whereClause } from "./sql.js";
 import { toJsonSafe, typeParsers } from "./values.js";
@@ -51,6 +58,7 @@ const capabilities: AdapterCapabilities = {
   transactions: true,
   schemas: true,
   streaming: true,
+  schemaCompare: true,
 };
 
 type Queryable = Pool | PoolClient | pg.Client;
@@ -272,6 +280,20 @@ export class PostgresAdapter implements DatabaseAdapter {
     });
   }
 
+  async readSchema(schema: ObjectRef, operation?: OperationOptions): Promise<SchemaSnapshot> {
+    const state = this.connected();
+    const [database, name] = splitSchema(schema);
+    return this.run(state, "browse", database, (q) => readSchema(q as PoolClient, name), operation?.signal);
+  }
+
+  objectDdl(object: { table: SchemaTable } | { view: SchemaView }): string {
+    return objectDdl(object);
+  }
+
+  migrationScript(diff: SchemaDiff, schema: ObjectRef): MigrationScript {
+    return migrationScript(diff, splitSchema(schema)[1]);
+  }
+
   analyzeQuery(text: string): StatementAnalysis[] {
     return analyzeSql(text, { dollarQuotes: true });
   }
@@ -316,7 +338,16 @@ export class PostgresAdapter implements DatabaseAdapter {
       return { results, durationMs: Math.round(performance.now() - started) };
     } catch (err) {
       if (cancelled) throw new CancelledError();
-      throw mapPgError(err, ctx);
+      const mapped = mapPgError(err, ctx);
+      // Like psql, the session stays in a failed transaction (e.g. a script's BEGIN ran, then a
+      // statement failed and the rest, COMMIT included, was skipped). Say so, or every later query fails.
+      if (isTesseraError(mapped) && (await inFailedTransaction(client))) {
+        throw new TesseraError(mapped.code, mapped.message, {
+          detail: [mapped.detail, FAILED_TRANSACTION].filter(Boolean).join("\n"),
+          cause: err,
+        });
+      }
+      throw mapped;
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }
@@ -522,6 +553,25 @@ function splitTable(target: ObjectRef): [database: string, schema: string, table
     throw new TesseraError("invalid-input", "Expected a table or view path: database, schema, table.");
   }
   return [database, schema, table];
+}
+
+export const FAILED_TRANSACTION =
+  "The transaction this ran in has failed, so Postgres ignores everything else until it ends. Run ROLLBACK to end it: nothing done in it is kept.";
+
+/** Whether the session is in a transaction that an error aborted (Postgres then refuses every statement but ROLLBACK). */
+function inFailedTransaction(client: pg.Client): Promise<boolean> {
+  return client.query("SELECT 1").then(
+    () => false,
+    (err: unknown) => (err as { code?: unknown } | null)?.code === "25P02",
+  );
+}
+
+function splitSchema(target: ObjectRef): [database: string, schema: string] {
+  const [database, schema, ...rest] = target.path;
+  if (!database || !schema || rest.length > 0 || target.kind !== "schema") {
+    throw new TesseraError("invalid-input", "Expected a schema path: database, schema.");
+  }
+  return [database, schema];
 }
 
 function parseCursor(cursor: string | undefined): number {

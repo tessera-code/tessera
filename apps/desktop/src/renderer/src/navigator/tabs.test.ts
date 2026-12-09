@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ObjectRef } from "@tessera/core";
-import { closeTab, cycle, noTabs, openQueryTab, openTab, tabId, type Tab } from "./tabs";
+import { closeTab, cycle, noTabs, openCompareTab, openQueryTab, openTab, tabId, type Tab } from "./tabs";
 
 const t = (name: string): ObjectRef => ({ path: ["db", "public", name], kind: "table" });
-const ids = (s: { tabs: Tab[] }) => s.tabs.map((x) => (x.kind === "object" ? x.target.path[2] : x.title));
+const ids = (s: { tabs: Tab[] }) => s.tabs.map((x) => (x.kind === "object" ? x.target.path[2] : x.kind === "query" ? x.title : `compare ${x.target.path.join(".")}`));
 
 describe("tabs", () => {
   it("opens new tabs beside the active one and reuses open ones", () => {
@@ -49,5 +49,19 @@ describe("query tabs", () => {
     // Numbers keep counting after closing.
     s = openQueryTab(closeTab(s, "query:2"));
     expect(s.active).toBe("query:3");
+  });
+});
+
+describe("compare tabs", () => {
+  it("opens one per schema beside the active tab, switching to it when it's open", () => {
+    const schema: ObjectRef = { path: ["db", "public"], kind: "schema" };
+    let s = openTab(noTabs, t("a"), "data");
+    s = openTab(s, t("b"), "data");
+    s = openCompareTab({ ...s, active: tabId(t("a")) }, schema);
+    expect(ids(s)).toEqual(["a", "compare db.public", "b"]);
+    expect(s.active).toBe('compare:["db","public"]');
+    s = openCompareTab({ ...s, active: tabId(t("b")) }, schema);
+    expect(s.tabs).toHaveLength(3);
+    expect(s.active).toBe('compare:["db","public"]');
   });
 });

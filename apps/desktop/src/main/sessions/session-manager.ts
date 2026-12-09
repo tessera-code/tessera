@@ -1,5 +1,6 @@
 import {
   CancelledError,
+  diffSchemas,
   ReadOnlyConnectionError,
   TesseraError,
   type ChangeSet,
@@ -22,9 +23,10 @@ import {
   type StreamSource,
   type WriteResult,
 } from "@tessera/core";
-import type { ApplyChangesResult, ChangeFailure, ConnectionTestResult, SessionInfo } from "../../shared/ipc";
+import type { ApplyChangesResult, ChangeFailure, ConnectionTestResult, SchemaComparison, SchemaLocation, SessionInfo } from "../../shared/ipc";
 import type { AdapterRegistry } from "../adapters/registry";
 import { normalizeError, toIpcError } from "../errors";
+import { buildComparison } from "./schema-compare";
 
 /** Where the session manager gets saved connections (the ConnectionService in the app). */
 export interface ConnectionLookup {
@@ -244,6 +246,26 @@ export class SessionManager {
     );
   }
 
+  /**
+   * Reads two schemas of the same engine (on one connection or two), and
+   * makes the script that turns `target` into `source`. Runs nothing.
+   */
+  async compareSchemas(source: SchemaLocation, target: SchemaLocation): Promise<SchemaComparison> {
+    const sourceEngine = this.sessions.get(source.connectionId)?.config.engine;
+    const targetEngine = this.sessions.get(target.connectionId)?.config.engine;
+    if (sourceEngine && targetEngine && sourceEngine !== targetEngine) {
+      throw new TesseraError("invalid-input", "Only schemas on the same kind of database can be compared.");
+    }
+    const read = ({ connectionId, schema }: SchemaLocation) => this.call(connectionId, (a, signal) => schemaMethods(a).readSchema(schema, { signal }));
+    const [sourceSnapshot, targetSnapshot] = await Promise.all([read(source), read(target)]);
+    const session = this.sessions.get(target.connectionId);
+    if (!session) throw new TesseraError("not-connected", "The connection was closed. Connect to it again.");
+    const adapter = schemaMethods(session.adapter);
+    const diff = diffSchemas(sourceSnapshot, targetSnapshot);
+    const name = ({ connectionId, schema }: SchemaLocation) => `${schema.path.join(".")} on "${this.sessions.get(connectionId)?.config.name ?? "?"}"`;
+    return buildComparison(adapter, diff, adapter.migrationScript(diff, target.schema), { source: name(source), target: name(target) });
+  }
+
   /** Stops a running call. Unknown or finished request ids are ignored. */
   cancel(requestId: string): void {
     this.requestOwners.get(requestId)?.requests.get(requestId)?.abort();
@@ -457,6 +479,17 @@ function documentMethod<K extends "getDocument" | "replaceDocument" | "insertDoc
   const method = adapter[name];
   if (!method) throw new TesseraError("unsupported", "This database doesn't support editing whole documents.");
   return method as NonNullable<DatabaseAdapter[K]>;
+}
+
+/** An adapter's schema compare methods, or `unsupported` for engines without them. */
+function schemaMethods(adapter: DatabaseAdapter): Required<Pick<DatabaseAdapter, "readSchema" | "objectDdl" | "migrationScript">> {
+  const { readSchema, objectDdl, migrationScript } = adapter;
+  if (!readSchema || !objectDdl || !migrationScript) throw new TesseraError("unsupported", "Tessera can't compare schemas on this database yet.");
+  return {
+    readSchema: readSchema.bind(adapter),
+    objectDdl: objectDdl.bind(adapter),
+    migrationScript: migrationScript.bind(adapter),
+  };
 }
 
 /** An adapter's key method, or `unsupported` for engines without key editing. */

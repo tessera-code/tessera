@@ -5,6 +5,7 @@ import type {
   ConnectionConfig,
   ConnectionField,
   DataRecord,
+  DiffStatus,
   EngineId,
   ErrorCode,
   FieldInfo,
@@ -114,6 +115,13 @@ export interface TesseraApi {
     putKey(connectionId: string, target: ObjectRef, key: RecordKey | undefined, entry: KeyInput): Promise<RecordKey | undefined>;
     /** Stops a running `read` or `runQuery`; it then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
+    /**
+     * Compares two schemas of the same engine, which may be on different
+     * connections, and makes the script that turns `target` into `source`.
+     * Runs nothing: the user reviews the script and runs it in the query
+     * editor. Engines whose capabilities include `schemaCompare` only.
+     */
+    compareSchemas(source: SchemaLocation, target: SchemaLocation): Promise<SchemaComparison>;
   };
   exports: {
     /**
@@ -355,6 +363,34 @@ export interface ExportProgress {
   bytes: number;
 }
 
+/** A schema on an open connection. */
+export interface SchemaLocation {
+  connectionId: string;
+  schema: ObjectRef;
+}
+
+/** One table or view, as it compares (see `DiffStatus`: `added` means only in the source). */
+export interface ComparedObject {
+  kind: "table" | "view";
+  name: string;
+  status: DiffStatus;
+  /** What differs, e.g. "1 column added, 1 index changed"; empty unless `changed`. */
+  summary: string;
+  /** The object's DDL on each side, absent where it doesn't exist. */
+  sourceDdl?: string;
+  targetDdl?: string;
+}
+
+export interface SchemaComparison {
+  /** Tables, then views, by name. */
+  objects: ComparedObject[];
+  /** The migration script, with comments saying what it does; runnable as a whole. */
+  script: string;
+  /** Statements in it, not counting the transaction around them. 0 when there is nothing to do. */
+  statements: number;
+  warnings: string[];
+}
+
 export interface FilePickerOptions {
   title?: string;
   /** File types to offer, e.g. `{ name: "SQLite databases", extensions: ["db"] }`; `*` matches any. */
@@ -414,6 +450,7 @@ export const IpcChannel = {
   dbGetKey: "db:get-key",
   dbPutKey: "db:put-key",
   dbCancel: "db:cancel",
+  dbCompareSchemas: "db:compare-schemas",
   exportsCsv: "exports:csv",
   exportsCancel: "exports:cancel",
   exportsReveal: "exports:reveal",

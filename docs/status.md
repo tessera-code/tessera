@@ -25,6 +25,9 @@ things stand and what's next.
   - Cancelling works.
 - **Export:** CSV from any table, filtered view or query result. It streams, so millions of
   rows are fine.
+- **Schema compare (PostgreSQL):** compares two schemas, on one server or two, shows each
+  table and view side by side, and writes the migration script to copy or open in the query
+  editor.
 - **Releases:**
   - release-please versioning.
   - Installers for macOS, Windows and Linux on GitHub Releases.
@@ -34,6 +37,7 @@ things stand and what's next.
 
 - **MVP (v0.1):** everything except #1, #18 and #19 below.
 - **Phase 2:** #21 SQL Server, #22 Oracle, #23 Redis, #24 SSH tunnels and #25 CSV export.
+- **Phase 3:** #30 Schema compare, for PostgreSQL (licence gating comes with #27).
 
 ## Waiting on a decision or an account
 
@@ -52,7 +56,6 @@ things stand and what's next.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #31 Import and export wizards (it builds on the CSV export).
-  - #30 Schema compare.
   - #32 ER diagrams.
   - #34 AI query assistance.
 
@@ -64,3 +67,7 @@ things stand and what's next.
   session.
 - **Oracle wallets:** wallet passwords are typed at connect time. The second keychain secret
   added for SSH could store them too.
+- **Schema compare:** only PostgreSQL so far; other SQL engines need their own `readSchema`
+  and script generator. It compares tables (columns, constraints, indexes) and views.
+  Sequences, functions, triggers, types, comments and permissions aren't compared, and a
+  renamed object shows as one dropped and one created.

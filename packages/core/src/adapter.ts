@@ -15,6 +15,7 @@ import type {
   WriteResult,
 } from "./data.js";
 import type { KeyEntry, KeyInput } from "./key-value.js";
+import type { MigrationScript, SchemaDiff, SchemaSnapshot, SchemaTable, SchemaView } from "./schema.js";
 
 /** What an engine supports. The UI reads this to pick its views and enable actions. */
 export interface AdapterCapabilities {
@@ -28,6 +29,8 @@ export interface AdapterCapabilities {
   keyEditing?: boolean;
   /** Every record of a table or query can be read in batches, for export (stream). */
   streaming?: boolean;
+  /** Schemas can be compared, and a script made to sync them (readSchema, objectDdl, migrationScript). */
+  schemaCompare?: boolean;
 }
 
 /** A TCP address. */
@@ -152,6 +155,21 @@ export interface DatabaseAdapter {
    * grid identifies it in `target`, or undefined when the key isn't in `target`.
    */
   putKey?(target: ObjectRef, key: RecordKey | undefined, entry: KeyInput): Promise<RecordKey | undefined>;
+
+  /**
+   * Schema compare: the structure of `schema` (a schema, or a database on
+   * engines without schemas), written relative to it (see `SchemaSnapshot`).
+   * Throws `not-found` when it doesn't exist. Present exactly when
+   * `capabilities.schemaCompare` is true, as are `objectDdl` and `migrationScript`.
+   */
+  readSchema?(schema: ObjectRef, operation?: OperationOptions): Promise<SchemaSnapshot>;
+  /** The DDL that creates one object, to show two versions of it side by side. Needs no connection. */
+  objectDdl?(object: { table: SchemaTable } | { view: SchemaView }): string;
+  /**
+   * The statements that make `schema` match the diff's source, for the user
+   * to review and run. Runs nothing itself and needs no connection.
+   */
+  migrationScript?(diff: SchemaDiff, schema: ObjectRef): MigrationScript;
 }
 
 /** One statement of a query, as `analyzeQuery` sees it. */

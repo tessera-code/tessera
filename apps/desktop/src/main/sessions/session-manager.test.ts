@@ -77,6 +77,35 @@ describe("SessionManager", () => {
     expect((await sessions.read(ID, customers, { limit: 1 })).records).toHaveLength(1);
   });
 
+  it("compares two schemas with the target's adapter, even on a read-only connection", async () => {
+    const demo: ObjectRef = { path: ["demo"], kind: "database" };
+    const { sessions } = setup({ saved: config({ readOnly: true }) });
+    await sessions.open(ID);
+    await expect(sessions.compareSchemas({ connectionId: ID, schema: demo }, { connectionId: ID, schema: demo })).rejects.toMatchObject({ code: "unsupported" });
+
+    // The in-memory engine has no schema compare: lend it one for this test.
+    const table = (columns: string[]) => ({ name: "t", columns: columns.map((name) => ({ name, type: "text", nullable: true })), constraints: [], indexes: [] });
+    const methods = {
+      readSchema: vi.fn(async (schema: ObjectRef) => ({ tables: [table(schema.path[0] === "demo" ? ["a", "b"] : ["a"])], views: [] })),
+      objectDdl: vi.fn(() => "ddl"),
+      migrationScript: vi.fn(() => ({ statements: ["BEGIN;", "ALTER TABLE t ADD COLUMN b text;", "COMMIT;"], warnings: [] })),
+    };
+    Object.assign(MemoryAdapter.prototype, methods);
+    try {
+      const other: ObjectRef = { path: ["other"], kind: "database" };
+      const result = await sessions.compareSchemas({ connectionId: ID, schema: demo }, { connectionId: ID, schema: other });
+      expect(result.objects).toMatchObject([{ kind: "table", name: "t", status: "changed", summary: "1 column added" }]);
+      expect(result.statements).toBe(1);
+      expect(result.script).toContain('-- Makes other on "Dev" match demo on "Dev".');
+      expect(methods.migrationScript).toHaveBeenCalledWith(expect.objectContaining({ tables: [expect.objectContaining({ status: "changed" })] }), other);
+      await expect(
+        sessions.compareSchemas({ connectionId: ID, schema: demo }, { connectionId: "00000000-0000-4000-8000-000000000000", schema: demo }),
+      ).rejects.toMatchObject({ code: "not-connected" });
+    } finally {
+      for (const name of Object.keys(methods)) delete (MemoryAdapter.prototype as unknown as Record<string, unknown>)[name];
+    }
+  });
+
   it("cancels a running query by request id", async () => {
     const { sessions } = setup();
     await sessions.open(ID);

@@ -6,7 +6,7 @@ import { EngineBadge } from "./EngineBadge";
 import { connectionSubtitle, defaultDatabase } from "./form-model";
 import { Navigator } from "../navigator/Navigator";
 import { ObjectPanel } from "../navigator/ObjectPanel";
-import { closeTab, cycle, noTabs, openQueryTab, openTab, setView, type Tab, type Tabs } from "../navigator/tabs";
+import { closeTab, cycle, noTabs, openCompareTab, openQueryTab, openTab, setView, type Tab, type Tabs } from "../navigator/tabs";
 import { SchemaCatalog } from "../query/catalog";
 import { selectStatement } from "../query/query-model";
 import { KindIcon } from "../components/icons";
@@ -24,6 +24,7 @@ export function ConnectionView({
   onDisconnect,
   onEdit,
   onDirtyChange,
+  peers = [c],
 }: {
   connection: ConnectionSummary;
   engine: EngineInfo | undefined;
@@ -33,6 +34,8 @@ export function ConnectionView({
   onEdit: () => void;
   /** Staged edits across this connection's tabs. */
   onDirtyChange?: (changes: number) => void;
+  /** Open connections of the same engine, this one included, for schema compare. */
+  peers?: ConnectionSummary[];
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -60,7 +63,7 @@ export function ConnectionView({
       </header>
 
       {status.state === "connected" ? (
-        <Workspace connection={c} engine={engine} onDirtyChange={onDirtyChange} />
+        <Workspace connection={c} engine={engine} onDirtyChange={onDirtyChange} peers={peers} />
       ) : (
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {status.state === "failed" && (
@@ -78,16 +81,20 @@ export function ConnectionView({
 
 // The query editor (Monaco) is large, so it loads the first time a query tab opens.
 const QueryPanel = lazy(() => import("../query/QueryPanel").then((m) => ({ default: m.QueryPanel })));
+// Schema compare uses Monaco too.
+const SchemaComparePanel = lazy(() => import("../compare/SchemaComparePanel").then((m) => ({ default: m.SchemaComparePanel })));
 
 /** An open connection: the object tree beside tabs of opened objects. */
 function Workspace({
   connection,
   engine,
   onDirtyChange,
+  peers,
 }: {
   connection: ConnectionSummary;
   engine: EngineInfo | undefined;
   onDirtyChange?: ((changes: number) => void) | undefined;
+  peers: ConnectionSummary[];
 }) {
   const [state, setState] = useState<Tabs>(noTabs);
   // Staged edits per tab, so closing one with unapplied edits asks first.
@@ -149,6 +156,7 @@ function Workspace({
           ["sql", "mongo", "redis"].includes(engine?.capabilities.queryLanguage ?? "sql") ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
         }
         onCopy={copy}
+        onCompare={engine?.capabilities.schemaCompare ? (target) => setState((s) => openCompareTab(s, target)) : undefined}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {state.tabs.length > 0 && (
@@ -177,9 +185,13 @@ function Workspace({
                 keys={engine?.capabilities.keyEditing ?? false}
                 onDirtyChange={(n) => setDirty((d) => (d[tab.id] === n ? d : { ...d, [tab.id]: n }))}
               />
-            ) : (
+            ) : tab.kind === "query" ? (
               <Suspense fallback={<Spinner className="m-4 text-muted" />}>
                 <QueryPanel tabId={tab.id} connection={connection} engine={engine} initialText={tab.initialText} catalog={catalog} onNotice={setNotice} />
+              </Suspense>
+            ) : (
+              <Suspense fallback={<Spinner className="m-4 text-muted" />}>
+                <SchemaComparePanel connection={connection} engine={engine} target={tab.target} peers={peers} onOpenQuery={newQuery} onNotice={setNotice} />
               </Suspense>
             )}
           </div>
@@ -238,7 +250,8 @@ function TabBar({
     <div role="tablist" aria-label="Open tabs" className="flex shrink-0 overflow-x-auto border-b border-border bg-panel">
       {tabs.map((tab) => {
         const selected = tab.id === active;
-        const name = tab.kind === "object" ? tab.target.path[tab.target.path.length - 1] : tab.title;
+        const name =
+          tab.kind === "object" ? tab.target.path[tab.target.path.length - 1] : tab.kind === "query" ? tab.title : `Compare ${tab.target.path[tab.target.path.length - 1]}`;
         return (
           <div
             key={tab.id}
@@ -251,12 +264,16 @@ function TabBar({
               type="button"
               role="tab"
               aria-selected={selected}
-              title={tab.kind === "object" ? tab.target.path.join(".") : tab.title}
+              title={tab.kind === "object" ? tab.target.path.join(".") : tab.kind === "query" ? tab.title : `Compare ${tab.target.path.join(".")} with another schema`}
               onClick={() => onActivate(tab.id)}
               className={`flex items-center gap-1.5 py-1.5 pl-3 pr-1 text-xs ${selected ? "text-text" : "text-muted"}`}
             >
               {tab.kind === "object" ? (
                 <KindIcon kind={tab.target.kind} />
+              ) : tab.kind === "compare" ? (
+                <span aria-hidden className="text-[11px] text-accent">
+                  ⇄
+                </span>
               ) : (
                 <span aria-hidden className="font-mono text-[10px] text-accent">
                   SQL
