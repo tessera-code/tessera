@@ -48,6 +48,7 @@ const api: TesseraBridge = {
     getKey: (connectionId, target, key) => ipcRenderer.invoke(IpcChannel.dbGetKey, connectionId, target, key),
     putKey: (connectionId, target, key, entry) => ipcRenderer.invoke(IpcChannel.dbPutKey, connectionId, target, key, entry),
     cancel: (requestId) => ipcRenderer.invoke(IpcChannel.dbCancel, requestId),
+    compareSchemas: (source, target) => ipcRenderer.invoke(IpcChannel.dbCompareSchemas, source, target),
   },
   exports: {
     csv: (request) => ipcRenderer.invoke(IpcChannel.exportsCsv, request),

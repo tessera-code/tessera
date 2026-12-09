@@ -16,6 +16,7 @@ import {
   type DataRecord,
   type FieldInfo,
   type IndexInfo,
+  type MigrationScript,
   type Namespace,
   type ObjectInfo,
   type ObjectRef,
@@ -25,6 +26,10 @@ import {
   type RecordBatch,
   type RecordKey,
   type ResultSet,
+  type SchemaDiff,
+  type SchemaSnapshot,
+  type SchemaTable,
+  type SchemaView,
   type StatementAnalysis,
   type StatementResult,
   type StreamSource,
@@ -32,6 +37,8 @@ import {
 } from "@tessera/core";
 import { changeStatements, inlineSql, prepareValue } from "./changes.js";
 import { mapPgError, type ErrorContext } from "./errors.js";
+import { migrationScript, objectDdl } from "./migration.js";
+import { readSchema } from "./schema.js";
 import { connectionFields, describeServer, parseSettings, poolConfig, type PostgresSettings } from "./options.js";
 import { assertColumns, ident, keyCondition, orderClause, Params, qualified, whereClause } from "./sql.js";
 import { toJsonSafe, typeParsers } from "./values.js";
@@ -51,6 +58,7 @@ const capabilities: AdapterCapabilities = {
   transactions: true,
   schemas: true,
   streaming: true,
+  schemaCompare: true,
 };
 
 type Queryable = Pool | PoolClient | pg.Client;
@@ -270,6 +278,20 @@ export class PostgresAdapter implements DatabaseAdapter {
         return result;
       });
     });
+  }
+
+  async readSchema(schema: ObjectRef, operation?: OperationOptions): Promise<SchemaSnapshot> {
+    const state = this.connected();
+    const [database, name] = splitSchema(schema);
+    return this.run(state, "browse", database, (q) => readSchema(q as PoolClient, name), operation?.signal);
+  }
+
+  objectDdl(object: { table: SchemaTable } | { view: SchemaView }): string {
+    return objectDdl(object);
+  }
+
+  migrationScript(diff: SchemaDiff, schema: ObjectRef): MigrationScript {
+    return migrationScript(diff, splitSchema(schema)[1]);
   }
 
   analyzeQuery(text: string): StatementAnalysis[] {
@@ -522,6 +544,14 @@ function splitTable(target: ObjectRef): [database: string, schema: string, table
     throw new TesseraError("invalid-input", "Expected a table or view path: database, schema, table.");
   }
   return [database, schema, table];
+}
+
+function splitSchema(target: ObjectRef): [database: string, schema: string] {
+  const [database, schema, ...rest] = target.path;
+  if (!database || !schema || rest.length > 0 || target.kind !== "schema") {
+    throw new TesseraError("invalid-input", "Expected a schema path: database, schema.");
+  }
+  return [database, schema];
 }
 
 function parseCursor(cursor: string | undefined): number {

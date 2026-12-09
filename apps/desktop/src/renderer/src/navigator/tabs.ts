@@ -18,7 +18,14 @@ export interface QueryTab {
   initialText: string;
 }
 
-export type Tab = ObjectTab | QueryTab;
+/** Schema compare, with this connection's schema as the target that a migration changes. */
+export interface CompareTab {
+  kind: "compare";
+  id: string;
+  target: ObjectRef;
+}
+
+export type Tab = ObjectTab | QueryTab | CompareTab;
 
 export interface Tabs {
   tabs: Tab[];
@@ -52,6 +59,13 @@ export function openQueryTab(state: Tabs, initialText = ""): Tabs {
   const id = `query:${state.nextQuery}`;
   const tab: QueryTab = { kind: "query", id, title: `Query ${state.nextQuery}`, initialText };
   return { tabs: insertAfterActive(state, tab), active: id, nextQuery: state.nextQuery + 1 };
+}
+
+/** Opens schema compare for `target` (or switches to it if it's already open). */
+export function openCompareTab(state: Tabs, target: ObjectRef): Tabs {
+  const id = `compare:${tabId(target)}`;
+  if (state.tabs.some((t) => t.id === id)) return { ...state, active: id };
+  return { ...state, tabs: insertAfterActive(state, { kind: "compare", id, target }), active: id };
 }
 
 /** Closes a tab; closing the active one activates its right neighbour, else its left. */

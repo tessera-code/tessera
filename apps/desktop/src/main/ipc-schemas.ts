@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ChangeSet, HostKeyInfo, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
-import type { CsvExportRequest } from "../shared/ipc";
+import type { CsvExportRequest, SchemaLocation } from "../shared/ipc";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
 import { connectionOptionsSchema, engineSchema, sshSettingsSchema } from "./storage/schema";
 
@@ -123,3 +123,8 @@ export const csvExportRequestSchema = z.strictObject({
 }) satisfies z.ZodType<CsvExportRequest>;
 
 export const exportedPathSchema = z.string().min(1).max(4096);
+
+export const schemaLocationSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  schema: objectRefSchema.refine((ref) => ref.kind === "schema" || ref.kind === "database", "Expected a schema or database."),
+}) satisfies z.ZodType<SchemaLocation>;
