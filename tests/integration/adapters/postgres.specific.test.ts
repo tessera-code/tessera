@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import postgres, { MAX_QUERY_ROWS, PostgresAdapter } from "@tessera/adapter-postgres";
+import postgres, { FAILED_TRANSACTION, MAX_QUERY_ROWS, PostgresAdapter } from "@tessera/adapter-postgres";
 import type { ObjectRef } from "@tessera/core";
 import { postgresAvailable, startPostgres, type PostgresServer } from "../src/servers/postgres.js";
 
@@ -75,6 +75,19 @@ describe.skipIf(!available)("postgres adapter specifics", () => {
 
     await adapter.runQuery("CREATE TEMP TABLE scratch AS SELECT 7 AS v");
     expect((await adapter.runQuery("SELECT v FROM scratch")).results[0]?.records).toEqual([{ v: 7 }]);
+  });
+
+  it("says how to get out of a transaction an error left failed", async () => {
+    // A script whose BEGIN ran but whose COMMIT didn't, as when a migration script fails halfway.
+    const failed = adapter.runQuery("BEGIN; CREATE TABLE tessera_specific.half (x int); SELECT 1 / 0; COMMIT;");
+    await expect(failed).rejects.toMatchObject({ code: "query-failed", detail: expect.stringContaining(FAILED_TRANSACTION) });
+    await expect(adapter.runQuery("SELECT 1")).rejects.toMatchObject({ detail: expect.stringContaining("Run ROLLBACK") });
+    await adapter.runQuery("ROLLBACK");
+    expect((await adapter.runQuery("SELECT to_regclass('tessera_specific.half') IS NULL AS gone")).results[0]?.records).toEqual([{ gone: true }]);
+    // Outside a transaction, errors don't mention one.
+    const plain = await adapter.runQuery("SELECT 1 / 0").catch((err: unknown) => err);
+    expect(plain).toMatchObject({ code: "query-failed" });
+    expect((plain as { detail?: string }).detail ?? "").not.toContain("ROLLBACK");
   });
 
   it("describes indexes and counts rows after ANALYZE", async () => {

@@ -99,7 +99,8 @@ async function readInTransaction(client: ClientBase, schema: string): Promise<Sc
   );
   const views = await client.query<{ name: string; materialized: boolean; definition: string; depends_on: string[] }>(
     `SELECT c.relname AS name, c.relkind = 'm' AS materialized, pg_get_viewdef(c.oid, true) AS definition,
-            ARRAY(SELECT DISTINCT ref.relname
+            -- As text[]: node-postgres doesn't parse name[].
+            ARRAY(SELECT DISTINCT ref.relname::text
                   FROM pg_rewrite r
                   JOIN pg_depend dep ON dep.objid = r.oid AND dep.classid = 'pg_rewrite'::regclass AND dep.refclassid = 'pg_class'::regclass
                   JOIN pg_class ref ON ref.oid = dep.refobjid

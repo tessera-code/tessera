@@ -69,7 +69,13 @@ describe.skipIf(!available)("postgres schema compare", () => {
   const sync = async (source: string, target: string) => {
     const diff = diffSchemas(await read(source), await read(target));
     const script = adapter.migrationScript!(diff, schemaRef(target));
-    await adapter.runQuery(script.statements.join("\n"));
+    try {
+      await adapter.runQuery(script.statements.join("\n"));
+    } catch (err) {
+      // Don't leave the session in the failed transaction for the next test.
+      await adapter.runQuery("ROLLBACK").catch(() => undefined);
+      throw err;
+    }
     return script;
   };
 
@@ -110,7 +116,7 @@ describe.skipIf(!available)("postgres schema compare", () => {
 
     const orders = snapshot.tables.find((t) => t.name === "orders")!;
     expect(orders.columns[0]).toEqual({ name: "id", type: "bigint", nullable: false, identity: "always" });
-    expect(orders.columns[4]).toEqual({ name: "total", type: "numeric(12,2)", nullable: true, generated: "GENERATED ALWAYS AS ((quantity::numeric * price)) STORED" });
+    expect(orders.columns[4]).toEqual({ name: "total", type: "numeric(12,2)", nullable: true, generated: "GENERATED ALWAYS AS (((quantity)::numeric * price)) STORED" });
     // The foreign key names the other table without the schema.
     expect(orders.constraints.find((c) => c.kind === "foreign-key")?.definition).toBe("FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE");
     expect(snapshot.tables.find((t) => t.name === "events")?.partitionBy).toBe("RANGE (at)");

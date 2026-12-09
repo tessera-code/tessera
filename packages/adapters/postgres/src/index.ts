@@ -338,7 +338,16 @@ export class PostgresAdapter implements DatabaseAdapter {
       return { results, durationMs: Math.round(performance.now() - started) };
     } catch (err) {
       if (cancelled) throw new CancelledError();
-      throw mapPgError(err, ctx);
+      const mapped = mapPgError(err, ctx);
+      // Like psql, the session stays in a failed transaction (e.g. a script's BEGIN ran, then a
+      // statement failed and the rest, COMMIT included, was skipped). Say so, or every later query fails.
+      if (isTesseraError(mapped) && (await inFailedTransaction(client))) {
+        throw new TesseraError(mapped.code, mapped.message, {
+          detail: [mapped.detail, FAILED_TRANSACTION].filter(Boolean).join("\n"),
+          cause: err,
+        });
+      }
+      throw mapped;
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }
@@ -544,6 +553,17 @@ function splitTable(target: ObjectRef): [database: string, schema: string, table
     throw new TesseraError("invalid-input", "Expected a table or view path: database, schema, table.");
   }
   return [database, schema, table];
+}
+
+export const FAILED_TRANSACTION =
+  "The transaction this ran in has failed, so Postgres ignores everything else until it ends. Run ROLLBACK to end it: nothing done in it is kept.";
+
+/** Whether the session is in a transaction that an error aborted (Postgres then refuses every statement but ROLLBACK). */
+function inFailedTransaction(client: pg.Client): Promise<boolean> {
+  return client.query("SELECT 1").then(
+    () => false,
+    (err: unknown) => (err as { code?: unknown } | null)?.code === "25P02",
+  );
 }
 
 function splitSchema(target: ObjectRef): [database: string, schema: string] {
