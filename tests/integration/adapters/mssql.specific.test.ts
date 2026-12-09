@@ -25,7 +25,7 @@ describe.skipIf(!available)("mssql adapter specifics", () => {
       SELECT @sql += N'ALTER TABLE ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N'; '
       FROM sys.foreign_keys fk JOIN sys.tables t ON t.object_id = fk.parent_object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
       WHERE s.name = N'${schema}';
-      SELECT @sql += N'DROP' + CASE o.type WHEN 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N'; '
+      SELECT @sql += N'DROP ' + CASE o.type WHEN 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N'; '
       FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'${schema}' AND o.type IN ('U', 'V');
       EXEC (@sql);
       IF SCHEMA_ID(N'${schema}') IS NOT NULL DROP SCHEMA ${schema};

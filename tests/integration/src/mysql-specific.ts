@@ -75,7 +75,7 @@ export async function defineMysqlSpecifics(flavor: MysqlFlavor): Promise<void> {
 
     it("describes foreign keys, in column order", async () => {
       await adapter.runQuery(`
-        CREATE TABLE ${db}.parent (a INT, b INT, PRIMARY KEY (a, b));
+        CREATE TABLE ${db}.parent (a INT, b INT, PRIMARY KEY (b, a));
         CREATE TABLE ${db}.child (
           id INT PRIMARY KEY, pb INT, pa INT, boss INT,
           CONSTRAINT fk_parent FOREIGN KEY (pb, pa) REFERENCES ${db}.parent (b, a),

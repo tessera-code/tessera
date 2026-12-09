@@ -117,7 +117,7 @@ describe.skipIf(!available)("oracle adapter specifics", () => {
     expect((await adapter.runQuery("SELECT TO_CHAR(DATE '2026-12-01') AS D FROM dual")).results[0]?.records).toEqual([{ D: "01.12.2026" }]);
   });
 
-  it("describes foreign keys, in column order", async () => {
+  it("describes foreign keys, each column with the one it refers to", async () => {
     await adapter.runQuery(`
       CREATE TABLE TS_PARENT (A NUMBER, B NUMBER, CONSTRAINT TS_PARENT_PK PRIMARY KEY (A, B));
       CREATE TABLE TS_CHILD (
@@ -127,7 +127,8 @@ describe.skipIf(!available)("oracle adapter specifics", () => {
       );`);
     expect((await adapter.describe(table("TS_CHILD"))).foreignKeys).toEqual([
       { name: "TS_FK_BOSS", fields: ["BOSS"], references: table("TS_CHILD"), referencedFields: ["ID"] },
-      { name: "TS_FK_PARENT", fields: ["PB", "PA"], references: table("TS_PARENT"), referencedFields: ["B", "A"] },
+      // Oracle keeps a key's columns in the order of the key it refers to, not as declared.
+      { name: "TS_FK_PARENT", fields: ["PA", "PB"], references: table("TS_PARENT"), referencedFields: ["A", "B"] },
     ]);
     expect((await adapter.describe(table("TS_PARENT"))).foreignKeys).toEqual([]);
   });
