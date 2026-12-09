@@ -73,6 +73,21 @@ export async function defineMysqlSpecifics(flavor: MysqlFlavor): Promise<void> {
       expect((await adapter.runQuery("SELECT @tessera_v AS v")).results[0]?.records).toEqual([{ v: 7 }]);
     });
 
+    it("describes foreign keys, in column order", async () => {
+      await adapter.runQuery(`
+        CREATE TABLE ${db}.parent (a INT, b INT, PRIMARY KEY (a, b));
+        CREATE TABLE ${db}.child (
+          id INT PRIMARY KEY, pb INT, pa INT, boss INT,
+          CONSTRAINT fk_parent FOREIGN KEY (pb, pa) REFERENCES ${db}.parent (b, a),
+          CONSTRAINT fk_boss FOREIGN KEY (boss) REFERENCES ${db}.child (id)
+        );`);
+      expect((await adapter.describe(table("child"))).foreignKeys).toEqual([
+        { name: "fk_boss", fields: ["boss"], references: table("child"), referencedFields: ["id"] },
+        { name: "fk_parent", fields: ["pb", "pa"], references: table("parent"), referencedFields: ["b", "a"] },
+      ]);
+      expect((await adapter.describe(table("parent"))).foreignKeys).toEqual([]);
+    });
+
     it("lists databases (without system ones), tables and views, and describes indexes", async () => {
       await adapter.runQuery(`
         CREATE TABLE ${db}.ix (id INT PRIMARY KEY, email VARCHAR(100) UNIQUE, name VARCHAR(50), INDEX ix_name (name));

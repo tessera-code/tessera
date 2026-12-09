@@ -3,7 +3,7 @@ import { z } from "zod";
 import { TesseraError } from "@tessera/core";
 import { describeTarget, normalizeError, toIpcError } from "./errors";
 import { isTrustedUrl, wrapHandler } from "./ipc-handler";
-import { objectRefSchema, readOptionsSchema } from "./ipc-schemas";
+import { imageDataSchema, imageFileNameSchema, objectRefSchema, readOptionsSchema } from "./ipc-schemas";
 
 describe("wrapHandler", () => {
   const add = wrapHandler([z.number(), z.number()], (a, b) => a + b);
@@ -90,5 +90,15 @@ describe("IPC schemas", () => {
     expect(readOptionsSchema.safeParse({ limit: 100, sort: [{ field: "id", direction: "asc" }] }).success).toBe(true);
     expect(readOptionsSchema.safeParse({ limit: 1_000_000 }).success).toBe(false);
     expect(readOptionsSchema.safeParse({ limit: 10, filters: [{ field: "a", op: "like" }] }).success).toBe(false);
+  });
+
+  it("accepts SVG and PNG pictures with bare file names only", () => {
+    expect(imageFileNameSchema.safeParse("shop.public ER diagram.svg").success).toBe(true);
+    expect(imageFileNameSchema.safeParse("diagram.PNG").success).toBe(true);
+    expect(imageFileNameSchema.safeParse("../diagram.svg").success).toBe(false);
+    expect(imageFileNameSchema.safeParse("diagram.exe").success).toBe(false);
+    expect(imageDataSchema.safeParse("<svg/>").success).toBe(true);
+    expect(imageDataSchema.safeParse(new Uint8Array([137, 80])).success).toBe(true);
+    expect(imageDataSchema.safeParse(42).success).toBe(false);
   });
 });

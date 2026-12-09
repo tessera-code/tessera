@@ -19,10 +19,13 @@ describe.skipIf(!available)("mssql adapter specifics", () => {
   beforeEach(async () => {
     adapter = mssqlAdapter.create() as MssqlAdapter;
     await adapter.connect(server.config(), server.password);
-    // Drop the schema's tables and views, then the schema, so each test starts clean.
+    // Drop the schema's foreign keys, tables and views, then the schema, so each test starts clean.
     await adapter.runQuery(`
       DECLARE @sql nvarchar(max) = N'';
-      SELECT @sql += N'DROP ' + CASE o.type WHEN 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N'; '
+      SELECT @sql += N'ALTER TABLE ' + QUOTENAME(s.name) + N'.' + QUOTENAME(t.name) + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N'; '
+      FROM sys.foreign_keys fk JOIN sys.tables t ON t.object_id = fk.parent_object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
+      WHERE s.name = N'${schema}';
+      SELECT @sql += N'DROP' + CASE o.type WHEN 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N'; '
       FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'${schema}' AND o.type IN ('U', 'V');
       EXEC (@sql);
       IF SCHEMA_ID(N'${schema}') IS NOT NULL DROP SCHEMA ${schema};
@@ -106,6 +109,21 @@ describe.skipIf(!available)("mssql adapter specifics", () => {
     await adapter.runQuery(`INSERT INTO ${schema}.s VALUES (1)`);
     await adapter.runQuery("ROLLBACK");
     expect((await adapter.runQuery(`SELECT COUNT(*) AS n FROM ${schema}.s`)).results[0]?.records).toEqual([{ n: 0 }]);
+  });
+
+  it("describes foreign keys, in column order, across schemas", async () => {
+    await adapter.runQuery(`
+      CREATE TABLE ${schema}.parent (a INT, b INT, PRIMARY KEY (a, b));
+      CREATE TABLE ${schema}.child (
+        id INT PRIMARY KEY, pb INT, pa INT, boss INT,
+        CONSTRAINT fk_parent FOREIGN KEY (pb, pa) REFERENCES ${schema}.parent (b, a),
+        CONSTRAINT fk_boss FOREIGN KEY (boss) REFERENCES ${schema}.child (id)
+      );`);
+    expect((await adapter.describe(table("child"))).foreignKeys).toEqual([
+      { name: "fk_boss", fields: ["boss"], references: table("child"), referencedFields: ["id"] },
+      { name: "fk_parent", fields: ["pb", "pa"], references: table("parent"), referencedFields: ["b", "a"] },
+    ]);
+    expect((await adapter.describe(table("parent"))).foreignKeys).toEqual([]);
   });
 
   it("lists databases, schemas, tables and views, and describes keys and indexes", async () => {

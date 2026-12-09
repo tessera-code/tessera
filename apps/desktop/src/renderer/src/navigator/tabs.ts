@@ -25,7 +25,14 @@ export interface CompareTab {
   target: ObjectRef;
 }
 
-export type Tab = ObjectTab | QueryTab | CompareTab;
+/** The ER diagram of a schema, or of a database's or connection's tables where there are no schemas. */
+export interface DiagramTab {
+  kind: "diagram";
+  id: string;
+  target: ObjectRef;
+}
+
+export type Tab = ObjectTab | QueryTab | CompareTab | DiagramTab;
 
 export interface Tabs {
   tabs: Tab[];
@@ -66,6 +73,43 @@ export function openCompareTab(state: Tabs, target: ObjectRef): Tabs {
   const id = `compare:${tabId(target)}`;
   if (state.tabs.some((t) => t.id === id)) return { ...state, active: id };
   return { ...state, tabs: insertAfterActive(state, { kind: "compare", id, target }), active: id };
+}
+
+/** Opens the ER diagram of `target` (or switches to it if it's already open). */
+export function openDiagramTab(state: Tabs, target: ObjectRef): Tabs {
+  const id = `diagram:${tabId(target)}`;
+  if (state.tabs.some((t) => t.id === id)) return { ...state, active: id };
+  return { ...state, tabs: insertAfterActive(state, { kind: "diagram", id, target }), active: id };
+}
+
+const lastName = (ref: ObjectRef, fallback: string) => ref.path[ref.path.length - 1] ?? fallback;
+
+/** The tab's label. `connectionName` names a diagram of a whole connection (SQLite). */
+export function tabLabel(tab: Tab, connectionName: string): string {
+  switch (tab.kind) {
+    case "object":
+      return lastName(tab.target, "");
+    case "query":
+      return tab.title;
+    case "compare":
+      return `Compare ${lastName(tab.target, "")}`;
+    case "diagram":
+      return `Diagram ${lastName(tab.target, connectionName)}`;
+  }
+}
+
+/** The tab's tooltip: its label, with the object's full path. */
+export function tabTitle(tab: Tab, connectionName: string): string {
+  switch (tab.kind) {
+    case "object":
+      return tab.target.path.join(".");
+    case "query":
+      return tab.title;
+    case "compare":
+      return `Compare ${tab.target.path.join(".")} with another schema`;
+    case "diagram":
+      return `ER diagram of ${tab.target.path.length > 0 ? tab.target.path.join(".") : connectionName}`;
+  }
 }
 
 /** Closes a tab; closing the active one activates its right neighbour, else its left. */

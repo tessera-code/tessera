@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   analyzeSql,
+  groupForeignKeys,
   isTesseraError,
   TesseraError,
   throwIfCancelled,
@@ -164,6 +165,23 @@ export class SqliteAdapter implements DatabaseAdapter {
     }
     indexes.sort((a, b) => Number(b.primary) - Number(a.primary));
     result.indexes = indexes;
+
+    // A key that names no columns refers to the other table's primary key. SQLite keeps no
+    // names for foreign keys, so each is named after its columns.
+    const keys = await this.query(state, "browse", {
+      sql: `SELECT fk.id, fk."table", fk."from",
+                   coalesce(fk."to", (SELECT ti.name FROM pragma_table_info(fk."table") AS ti WHERE ti.pk = fk.seq + 1))
+            FROM pragma_foreign_key_list(?) AS fk ORDER BY fk.id, fk.seq`,
+      params: [table],
+    });
+    result.foreignKeys = groupForeignKeys(
+      keys.rows.map(([id, refTable, field, referenced]) => ({
+        name: String(id),
+        field: String(field),
+        references: { path: [String(refTable)], kind: "table" },
+        referencedField: String(referenced),
+      })),
+    ).map((key) => ({ ...key, name: `${table}_${key.fields.join("_")}_fkey` }));
 
     // Row counts exist only where ANALYZE has run; counting every row could take a while.
     const stats = await this.query(state, "browse", { sql: "SELECT stat FROM sqlite_stat1 WHERE tbl = ? LIMIT 1", params: [table] }).catch(() => undefined);

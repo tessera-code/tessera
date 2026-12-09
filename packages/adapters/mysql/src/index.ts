@@ -3,6 +3,7 @@ import mysql, { type Connection, type FieldPacket, type Pool, type PoolConnectio
 import {
   analyzeSql,
   CancelledError,
+  groupForeignKeys,
   isTesseraError,
   TesseraError,
   throwIfCancelled,
@@ -15,6 +16,7 @@ import {
   type DatabaseAdapter,
   type DataRecord,
   type FieldInfo,
+  type ForeignKeyInfo,
   type IndexInfo,
   type Namespace,
   type ObjectInfo,
@@ -167,12 +169,31 @@ export class MysqlAdapter implements DatabaseAdapter {
         }
         indexes.sort((a, b) => Number(b.primary) - Number(a.primary));
       }
+      let foreignKeys: ForeignKeyInfo[] = [];
+      if (info.kind === "table") {
+        const [rows] = await q.query(
+          `SELECT CONSTRAINT_NAME AS name, COLUMN_NAME AS field, REFERENCED_TABLE_SCHEMA AS ref_schema,
+                  REFERENCED_TABLE_NAME AS ref_table, REFERENCED_COLUMN_NAME AS referenced
+           FROM information_schema.KEY_COLUMN_USAGE
+           WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL
+           ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION`,
+          [database, table],
+        );
+        foreignKeys = groupForeignKeys(
+          (rows as Record<string, unknown>[]).map((r) => ({
+            name: text(r["name"]),
+            field: text(r["field"]),
+            references: { path: [text(r["ref_schema"]), text(r["ref_table"])], kind: "table" },
+            referencedField: text(r["referenced"]),
+          })),
+        );
+      }
       return {
         ref: target,
         fields: info.fields,
         keyFields: info.keyFields,
         ...(info.approximateCount === undefined ? {} : { approximateCount: info.approximateCount }),
-        ...(info.kind === "table" ? { indexes } : {}),
+        ...(info.kind === "table" ? { indexes, foreignKeys } : {}),
       };
     });
   }

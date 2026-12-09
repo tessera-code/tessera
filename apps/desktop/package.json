@@ -30,6 +30,7 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.4",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.32",
     "@tessera/adapter-memory": "workspace:*",

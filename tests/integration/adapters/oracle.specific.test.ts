@@ -117,6 +117,21 @@ describe.skipIf(!available)("oracle adapter specifics", () => {
     expect((await adapter.runQuery("SELECT TO_CHAR(DATE '2026-12-01') AS D FROM dual")).results[0]?.records).toEqual([{ D: "01.12.2026" }]);
   });
 
+  it("describes foreign keys, in column order", async () => {
+    await adapter.runQuery(`
+      CREATE TABLE TS_PARENT (A NUMBER, B NUMBER, CONSTRAINT TS_PARENT_PK PRIMARY KEY (A, B));
+      CREATE TABLE TS_CHILD (
+        ID NUMBER PRIMARY KEY, PB NUMBER, PA NUMBER, BOSS NUMBER,
+        CONSTRAINT TS_FK_PARENT FOREIGN KEY (PB, PA) REFERENCES TS_PARENT (B, A),
+        CONSTRAINT TS_FK_BOSS FOREIGN KEY (BOSS) REFERENCES TS_CHILD (ID)
+      );`);
+    expect((await adapter.describe(table("TS_CHILD"))).foreignKeys).toEqual([
+      { name: "TS_FK_BOSS", fields: ["BOSS"], references: table("TS_CHILD"), referencedFields: ["ID"] },
+      { name: "TS_FK_PARENT", fields: ["PB", "PA"], references: table("TS_PARENT"), referencedFields: ["B", "A"] },
+    ]);
+    expect((await adapter.describe(table("TS_PARENT"))).foreignKeys).toEqual([]);
+  });
+
   it("lists schemas, tables and views, and describes keys and indexes", async () => {
     await adapter.runQuery(`
       CREATE TABLE TS_IX (ID NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, EMAIL VARCHAR2(100) UNIQUE, NAME VARCHAR2(50) NOT NULL);

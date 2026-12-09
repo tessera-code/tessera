@@ -4,7 +4,7 @@ import { z } from "zod";
 import { IpcChannel, type AppInfo } from "../shared/ipc";
 import type { AdapterRegistry } from "./adapters/registry";
 import { changesConnection, passwordSchema, type ConnectionService } from "./connections/connection-service";
-import { chooseFile, createFile } from "./files";
+import { chooseFile, createFile, saveImage } from "./files";
 import { isTrustedUrl, wrapHandler, type ArgsOf } from "./ipc-handler";
 import {
   changeSetSchema,
@@ -14,6 +14,8 @@ import {
   dataRecordSchema,
   exportedPathSchema,
   filePickerOptionsSchema,
+  imageDataSchema,
+  imageFileNameSchema,
   hostKeyInfoSchema,
   keyInputSchema,
   objectRefSchema,
@@ -94,6 +96,7 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
   // File pickers for file connection fields (e.g. a SQLite database).
   handle(IpcChannel.filesChoose, [filePickerOptionsSchema], (options) => chooseFile(options));
   handle(IpcChannel.filesCreate, [filePickerOptionsSchema], (options) => createFile(options));
+  handle(IpcChannel.filesSaveImage, [imageFileNameSchema, imageDataSchema], (fileName, data) => saveImage(fileName, data));
 
   handle(IpcChannel.dbEngines, [], () => registry.list());
   handle(IpcChannel.dbTestConnection, [connectionTestInputSchema], async (input) => {

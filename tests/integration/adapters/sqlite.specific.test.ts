@@ -108,6 +108,28 @@ describe("sqlite adapter specifics", () => {
     expect((await adapter.read({ path: ["v"], kind: "view" }, { limit: 5 })).records).toEqual([{ id: 1 }]);
   });
 
+  it("describes foreign keys, including ones that name no columns", async () => {
+    await adapter.runQuery(`
+      CREATE TABLE parent (id INTEGER PRIMARY KEY, a TEXT, b INTEGER, UNIQUE (a, b));
+      CREATE TABLE child (
+        id INTEGER PRIMARY KEY,
+        parent_id INTEGER REFERENCES parent,
+        pa TEXT, pb INTEGER,
+        boss INTEGER REFERENCES child (id),
+        FOREIGN KEY (pa, pb) REFERENCES parent (a, b)
+      );`);
+    const child = await adapter.describe(table("child"));
+    expect(child.foreignKeys).toEqual(
+      expect.arrayContaining([
+        { name: "child_parent_id_fkey", fields: ["parent_id"], references: table("parent"), referencedFields: ["id"] },
+        { name: "child_pa_pb_fkey", fields: ["pa", "pb"], references: table("parent"), referencedFields: ["a", "b"] },
+        { name: "child_boss_fkey", fields: ["boss"], references: table("child"), referencedFields: ["id"] },
+      ]),
+    );
+    expect(child.foreignKeys).toHaveLength(3);
+    expect((await adapter.describe(table("parent"))).foreignKeys).toEqual([]);
+  });
+
   it("finds rows of a table without a primary key by rowid, so they can be edited", async () => {
     await adapter.runQuery(
       `CREATE TABLE nokey (code TEXT, n INTEGER); INSERT INTO nokey VALUES ${Array.from({ length: 25 }, (_, i) => `('c${i + 1}', ${i + 1})`).join(", ")}`,
