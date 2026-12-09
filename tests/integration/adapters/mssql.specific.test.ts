@@ -113,7 +113,7 @@ describe.skipIf(!available)("mssql adapter specifics", () => {
 
   it("describes foreign keys, in column order, across schemas", async () => {
     await adapter.runQuery(`
-      CREATE TABLE ${schema}.parent (a INT, b INT, PRIMARY KEY (a, b));
+      CREATE TABLE ${schema}.parent (a INT NOT NULL, b INT NOT NULL, PRIMARY KEY (b, a));
       CREATE TABLE ${schema}.child (
         id INT PRIMARY KEY, pb INT, pa INT, boss INT,
         CONSTRAINT fk_parent FOREIGN KEY (pb, pa) REFERENCES ${schema}.parent (b, a),
