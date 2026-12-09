@@ -15,6 +15,6 @@
   },
   "dependencies": {
     "@tessera/core": "workspace:*",
-    "mongodb": "^7.9.1"
+    "mongodb": "^7.10.0"
   }
 }
