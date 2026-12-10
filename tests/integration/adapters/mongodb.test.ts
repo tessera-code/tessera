@@ -1,6 +1,6 @@
 import mongoAdapter from "@tessera/adapter-mongodb";
 import { defineAdapterContract } from "../src/contract.js";
-import { CONTRACT_ROWS, CONTRACT_TABLE } from "../src/dataset.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE, IMPORT_TABLE } from "../src/dataset.js";
 import { mongoAvailable, startMongo } from "../src/servers/mongodb.js";
 
 const available = await mongoAvailable();
@@ -25,6 +25,7 @@ defineAdapterContract(
       async reset(adapter) {
         await adapter.runQuery(`${coll}.drop()\n${coll}.insertMany([${docs}])`);
       },
+      dropImportTable: `db.${IMPORT_TABLE}.drop()`,
       queries: {
         selectAll: `db.${CONTRACT_TABLE}.find()`,
         invalid: `db.${CONTRACT_TABLE}.find({`,

@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ObjectRef } from "@tessera/core";
 import { ChevronIcon, KindIcon, RefreshIcon } from "../components/icons";
 import { Button, Menu, Spinner, type MenuItem } from "../components/ui";
-import { nameOf, OPENABLE_KINDS, visibleRows, type Row } from "./tree-model";
+import { keyOf, nameOf, OPENABLE_KINDS, visibleRows, type Row } from "./tree-model";
 import { plainRef, useObjectTree } from "./useObjectTree";
 
 export type ObjectTab = "data" | "structure";
+
+/** The whole connection, for engines whose tables sit at the top of the tree (SQLite). */
+const ROOT: ObjectRef = { path: [], kind: "database" };
 
 /**
  * The object browser of an open connection: a lazily loaded tree with a
@@ -20,6 +23,9 @@ export function Navigator({
   onCompare,
   onDiagram,
   canDiagram,
+  importLabel,
+  onImport,
+  refreshRequest,
   onCopy,
 }: {
   connectionId: string;
@@ -36,6 +42,15 @@ export function Navigator({
    */
   onDiagram?: ((ref: ObjectRef) => void) | undefined;
   canDiagram?: ((ref: ObjectRef) => boolean) | undefined;
+  /**
+   * The menu item that imports a file into a node (a table, or a schema or
+   * database to make a new table in), or undefined when it can't. When the
+   * tree's top level is tables (SQLite), the connection itself is offered.
+   */
+  importLabel?: ((ref: ObjectRef) => string | undefined) | undefined;
+  onImport?: ((ref: ObjectRef) => void) | undefined;
+  /** Reloads a node's children (e.g. after a table was made in it); `seq` changes each time. */
+  refreshRequest?: { ref: ObjectRef; seq: number } | undefined;
   onCopy: (text: string, what: string) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -46,6 +61,13 @@ export function Navigator({
   const treeRef = useRef<HTMLUListElement>(null);
   const selectedKey = selected ? JSON.stringify(selected.path) : null;
   const topLevelTables = state.roots?.some((key) => state.nodes[key]?.ref.kind === "table") ?? false;
+  const rootImport = onImport && topLevelTables ? importLabel?.(ROOT) : undefined;
+
+  useEffect(() => {
+    if (!refreshRequest) return;
+    void refresh(refreshRequest.ref.path.length === 0 ? null : keyOf(refreshRequest.ref));
+    // Only a new request reloads, not a new refresh function.
+  }, [refreshRequest?.seq]);
 
   // Keep the focused row valid as rows appear and disappear.
   const focusKey = focused && rows.some((r) => r.key === focused) ? focused : (rows[0]?.key ?? null);
@@ -119,6 +141,8 @@ export function Navigator({
       if (onOpenQuery) items.push({ label: "Open in query editor", onSelect: () => onOpenQuery(ref) });
     }
     if (onDiagram && canDiagram?.(ref)) items.push({ label: "View ER diagram", onSelect: () => onDiagram(plainRef(ref)) });
+    const importing = onImport ? importLabel?.(ref) : undefined;
+    if (importing) items.push({ label: importing, onSelect: () => onImport!(plainRef(ref)) });
     if (onCompare && ref.kind === "schema") items.push({ label: "Compare schema…", onSelect: () => onCompare(ref) });
     if (ref.hasChildren) {
       items.push(open ? { label: "Collapse", onSelect: () => collapse(key) } : { label: "Expand", onSelect: () => expand(key) });
@@ -152,6 +176,11 @@ export function Navigator({
         {onDiagram && topLevelTables && (
           <Button variant="ghost" className="px-2 text-xs" title="View the ER diagram of all tables" onClick={() => onDiagram({ path: [], kind: "database" })}>
             ER
+          </Button>
+        )}
+        {rootImport && (
+          <Button variant="ghost" className="px-2 text-xs" title={rootImport.replace(/…$/, "")} onClick={() => onImport!(ROOT)}>
+            Import
           </Button>
         )}
         <Button variant="ghost" className="px-2" title="Refresh" aria-label="Refresh all" onClick={() => void refresh(null)}>

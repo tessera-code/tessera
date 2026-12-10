@@ -17,6 +17,7 @@ import {
   type Filter,
   type IndexInfo,
   type Namespace,
+  newTablePath,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -64,6 +65,7 @@ const capabilities: AdapterCapabilities = {
   schemas: false,
   documentEditing: true,
   streaming: true,
+  tableCreation: {},
 };
 
 interface Shape {
@@ -151,6 +153,14 @@ export class MongoAdapter implements DatabaseAdapter {
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((c) => ({ path: [database, c.name], kind: c.type === "view" ? ("view" as const) : ("collection" as const), hasChildren: false }));
     });
+  }
+
+  async createTable(parent: ObjectRef, name: string): Promise<ObjectRef> {
+    const state = this.connected();
+    this.assertWritable(state);
+    const [database] = newTablePath(parent, 1, name, "a database") as [string, string];
+    await this.run(state, "write", () => state.client.db(database).createCollection(name));
+    return { path: [database, name], kind: "collection" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {

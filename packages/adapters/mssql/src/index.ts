@@ -1,5 +1,6 @@
 import sql from "mssql";
 import {
+  createTableStatement,
   analyzeSql,
   CancelledError,
   groupForeignKeys,
@@ -19,6 +20,8 @@ import {
   type FieldInfo,
   type IndexInfo,
   type Namespace,
+  newTablePath,
+  type NewColumn,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -55,6 +58,7 @@ const capabilities: AdapterCapabilities = {
   transactions: true,
   schemas: true,
   streaming: true,
+  tableCreation: { types: { text: "nvarchar(max)", integer: "bigint", number: "float", boolean: "bit", date: "date", datetime: "datetime2" } },
 };
 
 interface TableInfo {
@@ -152,6 +156,15 @@ export class MssqlAdapter implements DatabaseAdapter {
       });
     }
     return [];
+  }
+
+  async createTable(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    const state = this.connected();
+    this.assertWritable(state);
+    const [database, schema] = newTablePath(parent, 2, name, "a schema") as [string, string, string];
+    const statement = createTableStatement(qualified(database, schema, name), columns, ident);
+    await this.run(state, "write", (r) => r.query(statement));
+    return { path: [database, schema, name], kind: "table" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {

@@ -12,6 +12,7 @@ import {
   type KeyInput,
   type Namespace,
   type ObjectInfo,
+  type NewColumn,
   type ObjectRef,
   type Page,
   type ReadOptions,
@@ -147,6 +148,18 @@ export class SessionManager {
 
   delete(connectionId: string, target: ObjectRef, keys: RecordKey[]): Promise<WriteResult> {
     return this.call(connectionId, (a) => a.delete(target, keys), { write: true });
+  }
+
+  /** Makes an empty table for an import (see `DatabaseAdapter.createTable`). */
+  createTable(connectionId: string, parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    return this.call(
+      connectionId,
+      (a) => {
+        if (!a.createTable) throw new TesseraError("unsupported", "Tessera can't make tables on this database.");
+        return a.createTable(parent, name, columns);
+      },
+      { write: true },
+    );
   }
 
   // Whole documents, for the document editor (engines with capabilities.documentEditing).

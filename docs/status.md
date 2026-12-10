@@ -1,6 +1,6 @@
 # Project status
 
-Updated 3 December 2026, after PR #60. The issue-by-issue plan is the
+Updated 10 December 2026, with the import wizard (#31). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -27,6 +27,12 @@ things stand and what's next.
   PostgreSQL, MySQL, SQL Server, Oracle or SQLite), from any table, filtered view or query
   result. It streams, so millions of rows are fine; Excel goes on to a new sheet past a
   sheet's 1,048,576 rows.
+- **Import:** right-click a table to import a CSV, Excel (.xlsx) or JSON file (an array or
+  JSON Lines) into it, or a schema or database (the Import button for SQLite) to import into a
+  new table. A preview shows the file as Tessera reads it: the separator is guessed, and you
+  pick the sheet and whether there's a header row. Then each column gets a name and a type for
+  a new table, or is matched to a column of the existing one. Files stream through in batches,
+  with progress and Cancel, so their size doesn't matter.
 - **Schema compare (PostgreSQL):** compares two schemas, on one server or two, shows each
   table and view side by side, and writes the migration script to copy or open in the query
   editor.
@@ -43,8 +49,8 @@ things stand and what's next.
 
 - **MVP (v0.1):** everything except #1, #18 and #19 below.
 - **Phase 2:** #21 SQL Server, #22 Oracle, #23 Redis, #24 SSH tunnels and #25 CSV export.
-- **Phase 3:** #30 Schema compare, for PostgreSQL, and #32 ER diagrams (licence gating comes
-  with #27).
+- **Phase 3:** #30 Schema compare, for PostgreSQL, #31 Import and export wizards, and #32 ER
+  diagrams (licence gating comes with #27).
 
 ## Waiting on a decision or an account
 
@@ -62,8 +68,6 @@ things stand and what's next.
   - The website: #37.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
-  - #31 Import and export wizards: the export formats are done (first of two PRs); the
-    import wizard (CSV, Excel, JSON into a table) is next.
   - #34 AI query assistance.
 
 ## Known limits and follow-ups
@@ -74,6 +78,11 @@ things stand and what's next.
   session.
 - **Oracle wallets:** wallet passwords are typed at connect time. The second keychain secret
   added for SSH could store them too.
+- **Import:** each batch of rows goes in its own transaction, so when a row fails (a value
+  that doesn't fit its column, or a constraint), the rows before it stay in the table and the
+  error says how many there are. A new table made for an import isn't dropped when the import
+  fails or is cancelled. New tables get no primary key. Old .xls workbooks aren't read (save
+  them as .xlsx), and CSV values must use a dot for decimals.
 - **Schema compare:** only PostgreSQL so far; other SQL engines need their own `readSchema`
   and script generator. It compares tables (columns, constraints, indexes) and views.
   Sequences, functions, triggers, types, comments and permissions aren't compared, and a

@@ -1,5 +1,6 @@
 import oracledb from "oracledb";
 import {
+  createTableStatement,
   analyzeSql,
   CancelledError,
   groupForeignKeys,
@@ -18,6 +19,8 @@ import {
   type FieldInfo,
   type IndexInfo,
   type Namespace,
+  newTablePath,
+  type NewColumn,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -78,6 +81,7 @@ const capabilities: AdapterCapabilities = {
   transactions: true,
   schemas: false,
   streaming: true,
+  tableCreation: { types: { text: "VARCHAR2(4000)", integer: "NUMBER(19)", number: "NUMBER", boolean: "NUMBER(1)", date: "DATE", datetime: "TIMESTAMP" } },
 };
 
 interface TableInfo extends ColumnsInfo {
@@ -214,6 +218,15 @@ export class OracleAdapter implements DatabaseAdapter {
       });
     }
     return [];
+  }
+
+  async createTable(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    const state = this.connected();
+    this.assertWritable(state);
+    const [schema] = newTablePath(parent, 1, name, "a schema") as [string, string];
+    const statement = createTableStatement(qualified(schema, name), columns, ident);
+    await this.run(state, "write", (c) => c.execute(statement));
+    return { path: [schema, name], kind: "table" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {

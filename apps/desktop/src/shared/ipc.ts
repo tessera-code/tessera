@@ -2,6 +2,7 @@ import type {
   AdapterCapabilities,
   ChangeSet,
   ChangeSetResult,
+  ColumnKind,
   ConnectionConfig,
   ConnectionField,
   DataRecord,
@@ -146,6 +147,26 @@ export interface TesseraApi {
     /** Shows a file `start` wrote, in the system's file manager. */
     reveal(path: string): Promise<void>;
   };
+  imports: {
+    /**
+     * Asks the user to choose a CSV, Excel or JSON file, and previews it
+     * read with default options. Null when they cancel. Only files chosen
+     * here can be imported: the UI refers to one by its `fileId`.
+     */
+    choose(): Promise<ImportPreview | null>;
+    /** Previews a chosen file again, read with other options (header row, separator, sheet). */
+    preview(fileId: string, options: ImportFileOptions): Promise<ImportPreview>;
+    /**
+     * Imports a previewed file into a table (making it first, for a new one),
+     * reading it as it was last previewed. Rows go in batches, each in a
+     * transaction where the engine has them; when a row fails, the rows
+     * before it stay in the table and the error says how many there are.
+     * Progress arrives as `onImportProgress` events with `request.requestId`.
+     */
+    start(request: ImportRequest): Promise<ImportResult>;
+    /** Stops a running import after its current batch; `start` then fails with code `cancelled`. */
+    cancel(requestId: string): Promise<void>;
+  };
   ssh: {
     /**
      * Trusts an SSH server's host key from a `host-key-unknown` or
@@ -187,6 +208,8 @@ export interface TesseraEvents {
   onShowUpdates(listener: () => void): () => void;
   /** A running `exports.start`, about four times a second. */
   onExportProgress(listener: (progress: ExportProgress) => void): () => void;
+  /** A running `imports.start`, about four times a second. */
+  onImportProgress(listener: (progress: ImportProgress) => void): () => void;
 }
 
 export interface AppInfo {
@@ -402,6 +425,90 @@ export interface ExportProgress {
   bytes: number;
 }
 
+export type ImportFormat = "csv" | "xlsx" | "json";
+
+/** How to read a file to import. */
+export interface ImportFileOptions {
+  /** CSV and Excel: the first row holds the column names. JSON files always name their fields. */
+  header: boolean;
+  /** CSV: the separator. Left out, it is guessed from the file's first lines. */
+  delimiter?: string;
+  /** Excel: the sheet to read. Left out, the first one. */
+  sheet?: string;
+}
+
+/** The start of a file to import, and the columns Tessera found in it. */
+export interface ImportPreview {
+  fileId: string;
+  /** The file's name, without its folder. */
+  fileName: string;
+  format: ImportFormat;
+  /** In bytes. */
+  size: number;
+  /** The options it was read with, the guessed separator and the sheet read filled in. */
+  options: ImportFileOptions;
+  /** Excel: the workbook's sheets. */
+  sheets?: string[];
+  /** The columns, named from the header row (or column_1, column_2, …) or the JSON fields, with the kind of value each seems to hold. */
+  columns: { name: string; kind: ColumnKind }[];
+  /** The first rows, cell by cell as text; null for an empty cell. */
+  rows: (string | null)[][];
+  /** Rows read to guess each column's kind. */
+  sampled: number;
+  /** True when that was the whole file, so `sampled` is its number of rows. */
+  complete: boolean;
+}
+
+/** Where an import goes: a table that exists, or a new one made for it. */
+export type ImportDestination =
+  | { kind: "existing"; target: ObjectRef }
+  /** `parent` as for `DatabaseAdapter.createTable`. */
+  | { kind: "new"; parent: ObjectRef; name: string };
+
+/** One column of the file to import, and where it goes. Columns left out aren't imported. */
+export interface ImportColumn {
+  /** Its index in the preview's `columns`. */
+  source: number;
+  /** The table's column it goes into; for a new table, the name the column gets. */
+  target: string;
+  /** How its values are read: text, numbers, true/false, dates. */
+  kind: ColumnKind;
+  /** New tables: the column's type. Document stores need none. */
+  type?: string;
+}
+
+export interface ImportRequest {
+  /** A fresh UUID: it names the import in progress events and for `cancel`. */
+  requestId: string;
+  connectionId: string;
+  fileId: string;
+  /** As the preview returned them. */
+  options: ImportFileOptions;
+  destination: ImportDestination;
+  columns: ImportColumn[];
+}
+
+export interface ImportResult {
+  /** The table the rows went into. */
+  target: ObjectRef;
+  rows: number;
+  /** True when the table was made for this import. */
+  created: boolean;
+  durationMs: number;
+}
+
+export interface ImportProgress {
+  requestId: string;
+  /** Rows imported so far. */
+  rows: number;
+  /**
+   * How far through the file the import is: bytes read out of `totalBytes`.
+   * For a workbook these count the compressed parts read, not the whole file.
+   */
+  bytes: number;
+  totalBytes: number;
+}
+
 /** A schema on an open connection. */
 export interface SchemaLocation {
   connectionId: string;
@@ -495,5 +602,10 @@ export const IpcChannel = {
   exportsCancel: "exports:cancel",
   exportsReveal: "exports:reveal",
   eventExportProgress: "event:export-progress",
+  importsChoose: "imports:choose",
+  importsPreview: "imports:preview",
+  importsStart: "imports:start",
+  importsCancel: "imports:cancel",
+  eventImportProgress: "event:import-progress",
   sshTrustHostKey: "ssh:trust-host-key",
 } as const;

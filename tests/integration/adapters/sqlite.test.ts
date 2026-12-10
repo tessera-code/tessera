@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sqliteAdapter from "@tessera/adapter-sqlite";
 import { defineAdapterContract } from "../src/contract.js";
-import { CONTRACT_ROWS, CONTRACT_TABLE } from "../src/dataset.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE, IMPORT_TABLE } from "../src/dataset.js";
 
 // SQLite needs no server: the contract runs against a file in a temporary folder.
 defineAdapterContract("sqlite", async () => {
@@ -22,6 +22,7 @@ defineAdapterContract("sqlite", async () => {
          INSERT INTO ${CONTRACT_TABLE} (id, name, score) VALUES ${values};`,
       );
     },
+    dropImportTable: `DROP TABLE IF EXISTS ${IMPORT_TABLE}`,
     queries: {
       selectAll: `SELECT * FROM ${CONTRACT_TABLE}`,
       invalid: "SELEKT 1",

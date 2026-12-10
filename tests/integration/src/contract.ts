@@ -11,7 +11,7 @@ import type {
   RecordBatch,
   StreamSource,
 } from "@tessera/core";
-import { CONTRACT_ROWS, NEW_ROW, type ContractRow } from "./dataset.js";
+import { CONTRACT_ROWS, IMPORT_TABLE, NEW_ROW, type ContractRow } from "./dataset.js";
 
 /** What an adapter's setup file provides to run the contract against it. */
 export interface ContractFixture {
@@ -35,6 +35,11 @@ export interface ContractFixture {
     /** A statement that would wipe the contract table, if the engine has one (e.g. DELETE without WHERE). */
     destructive?: string;
   };
+  /**
+   * Drops IMPORT_TABLE if it exists. Needed when the adapter declares
+   * `tableCreation` and keeps data between connections.
+   */
+  dropImportTable?: string;
   /** A password the server must reject with `auth-failed`. Omit if the engine has no authentication. */
   wrongSecret?: string;
   /** Settings pointing at a port nothing listens on; connecting must fail with `unreachable`. */
@@ -439,6 +444,55 @@ export function defineAdapterContract(
         await expectCode(collect({ kind: "read", target: target() }, controller.signal), "cancelled");
         await expectCode(collect({ kind: "query", text: fixture.queries.invalid }), "query-failed");
         await expect(adapter.ping()).resolves.toBeUndefined();
+      });
+    });
+
+    describe("table creation (import)", () => {
+      const parent = (): ObjectRef => ({
+        path: target().path.slice(0, -1),
+        kind: target().path.length === 3 || (target().path.length === 2 && adapter.capabilities.schemas) ? "schema" : "database",
+      });
+      const dropImported = async () => {
+        if (fixture.dropImportTable) await adapter.runQuery(fixture.dropImportTable);
+      };
+
+      it("offers createTable exactly when it declares tableCreation", () => {
+        expect(typeof adapter.createTable === "function").toBe(adapter.capabilities.tableCreation !== undefined);
+      });
+
+      it("creates a table with a column of each kind, which takes the values an import sends", async (ctx) => {
+        if (!adapter.createTable) return ctx.skip();
+        const types = adapter.capabilities.tableCreation?.types;
+        const columns = (["text", "integer", "number", "boolean", "date", "datetime"] as const).map((kind) => ({ name: `a ${kind}`, type: types?.[kind] ?? "" }));
+        await dropImported();
+        try {
+          const created = await adapter.createTable(parent(), IMPORT_TABLE, columns);
+          expect(created.path).toEqual([...parent().path, IMPORT_TABLE]);
+          const row = { "a text": `it\u2019s "quoted", with, commas`, "a integer": 42, "a number": 2.5, "a boolean": true, "a date": "2024-02-29", "a datetime": "2024-02-29 13:45:06" };
+          const empty = Object.fromEntries(columns.map((c) => [c.name, null]));
+          expect((await adapter.insert(created, [row, empty])).affected).toBe(2);
+
+          const info = await adapter.describe(created);
+          // Engines may add a row id of their own (SQLite shows rowid) to a table without a key.
+          if (types) expect(info.fields.map((f) => f.name)).toEqual(expect.arrayContaining(columns.map((c) => c.name)));
+          const { records } = await adapter.read(created, { limit: 10 });
+          expect(records).toHaveLength(2);
+          const [read] = records.filter((r) => r["a text"] !== null && r["a text"] !== undefined);
+          expect(read?.["a text"]).toBe(row["a text"]);
+          expect(Number(read?.["a integer"])).toBe(42);
+          expect(Number(read?.["a number"])).toBe(2.5);
+          expect([true, 1, "1"]).toContain(read?.["a boolean"]);
+          expect(String(read?.["a date"])).toMatch(/^2024-02-29/);
+          expect(String(read?.["a datetime"])).toMatch(/^2024-02-29[ T]13:45:06/);
+        } finally {
+          await dropImported();
+        }
+      });
+
+      it("refuses a bad column type, and a table that already exists", async (ctx) => {
+        if (!adapter.createTable || !adapter.capabilities.tableCreation?.types) return ctx.skip();
+        await expectCode(adapter.createTable(parent(), IMPORT_TABLE, [{ name: "a", type: "int); DROP TABLE x; --" }]), "invalid-input");
+        await expect(adapter.createTable(parent(), target().path.at(-1)!, [{ name: "a", type: adapter.capabilities.tableCreation.types.text }])).rejects.toThrow();
       });
     });
 

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import type { ObjectRef } from "@tessera/core";
 import type { ConnectionSummary, EngineInfo } from "../../../shared/ipc";
 import { Button, Dialog, Spinner } from "../components/ui";
 import { Alert } from "./ConnectionForm";
@@ -7,6 +8,7 @@ import { connectionSubtitle, defaultDatabase } from "./form-model";
 import { Navigator } from "../navigator/Navigator";
 import { ObjectPanel } from "../navigator/ObjectPanel";
 import { canDiagram } from "../diagram/er-model";
+import { canImportInto, canImportNew, tableWord, type ImportInto } from "../import/import-model";
 import { closeTab, cycle, noTabs, openCompareTab, openDiagramTab, openQueryTab, openTab, setView, tabLabel, tabTitle, type Tab, type Tabs } from "../navigator/tabs";
 import { SchemaCatalog } from "../query/catalog";
 import { selectStatement } from "../query/query-model";
@@ -85,6 +87,7 @@ const QueryPanel = lazy(() => import("../query/QueryPanel").then((m) => ({ defau
 // Schema compare uses Monaco too.
 const SchemaComparePanel = lazy(() => import("../compare/SchemaComparePanel").then((m) => ({ default: m.SchemaComparePanel })));
 // ER diagrams bring a layout library.
+const ImportDialog = lazy(() => import("../import/ImportDialog").then((m) => ({ default: m.ImportDialog })));
 const ErDiagramPanel = lazy(() => import("../diagram/ErDiagramPanel").then((m) => ({ default: m.ErDiagramPanel })));
 
 /** An open connection: the object tree beside tabs of opened objects. */
@@ -124,6 +127,19 @@ function Workspace({
     [connection.id, engine, database],
   );
   const newQuery = (text = "") => setState((s) => openQueryTab(s, text));
+  const capabilities = engine?.capabilities;
+  const [importing, setImporting] = useState<{ into: ImportInto; place: string } | null>(null);
+  const [treeRefresh, setTreeRefresh] = useState<{ ref: ObjectRef; seq: number } | undefined>();
+  const importLabel = (ref: ObjectRef): string | undefined => {
+    if (connection.readOnly) return undefined;
+    if (canImportInto(ref, capabilities)) return "Import data…";
+    if (canImportNew(ref, capabilities)) return `Import into a new ${tableWord(capabilities)}…`;
+    return undefined;
+  };
+  const startImport = (ref: ObjectRef) => {
+    const into: ImportInto = canImportInto(ref, capabilities) ? { kind: "existing", target: ref } : { kind: "new", parent: ref };
+    setImporting({ into, place: ref.path.at(-1) ?? connection.name });
+  };
 
   useEffect(() => {
     if (!notice) return;
@@ -162,6 +178,9 @@ function Workspace({
         onCompare={engine?.capabilities.schemaCompare ? (target) => setState((s) => openCompareTab(s, target)) : undefined}
         onDiagram={engine?.capabilities.model === "relational" ? (target) => setState((s) => openDiagramTab(s, target)) : undefined}
         canDiagram={(ref) => canDiagram(ref, engine?.capabilities)}
+        importLabel={importLabel}
+        onImport={startImport}
+        refreshRequest={treeRefresh}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {state.tabs.length > 0 && (
@@ -213,6 +232,19 @@ function Workspace({
           </div>
         )}
       </div>
+      {importing && (
+        <Suspense fallback={null}>
+          <ImportDialog
+            connectionId={connection.id}
+            capabilities={capabilities}
+            into={importing.into}
+            placeName={importing.place}
+            onClose={() => setImporting(null)}
+            onOpen={(target) => setState((s) => openTab(s, target, "data"))}
+            onTableMade={(parent) => setTreeRefresh((r) => ({ ref: parent, seq: (r?.seq ?? 0) + 1 }))}
+          />
+        </Suspense>
+      )}
       {confirmClose && (
         <Dialog title="Discard staged changes?" onClose={() => setConfirmClose(null)}>
           <p className="text-sm text-muted">

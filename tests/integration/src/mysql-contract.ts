@@ -1,6 +1,6 @@
 import mysqlAdapter from "@tessera/adapter-mysql";
 import { defineAdapterContract } from "./contract.js";
-import { CONTRACT_ROWS, CONTRACT_TABLE } from "./dataset.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE, IMPORT_TABLE } from "./dataset.js";
 import { mysqlAvailable, startMysql, type MysqlFlavor } from "./servers/mysql.js";
 
 /** The shared contract, against MySQL or MariaDB (same adapter). */
@@ -26,6 +26,7 @@ export async function defineMysqlContract(flavor: MysqlFlavor): Promise<void> {
              INSERT INTO ${table} (id, name, score) VALUES ${values};`,
           );
         },
+        dropImportTable: `DROP TABLE IF EXISTS \`${server.database}\`.${IMPORT_TABLE}`,
         queries: {
           selectAll: `SELECT * FROM ${table}`,
           invalid: "SELEKT 1",

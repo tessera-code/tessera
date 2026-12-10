@@ -14,6 +14,7 @@ import type {
   StreamSource,
   WriteResult,
 } from "./data.js";
+import type { ColumnKind, NewColumn } from "./create-table.js";
 import type { KeyEntry, KeyInput } from "./key-value.js";
 import type { MigrationScript, SchemaDiff, SchemaSnapshot, SchemaTable, SchemaView } from "./schema.js";
 
@@ -31,6 +32,12 @@ export interface AdapterCapabilities {
   streaming?: boolean;
   /** Schemas can be compared, and a script made to sync them (readSchema, objectDdl, migrationScript). */
   schemaCompare?: boolean;
+  /**
+   * New tables (or collections) can be made, for imports (createTable).
+   * `types` is the type a new column of each kind gets unless the user picks
+   * another; document stores have none, since their fields have no type.
+   */
+  tableCreation?: { types?: Record<ColumnKind, string> };
 }
 
 /** A TCP address. */
@@ -170,6 +177,16 @@ export interface DatabaseAdapter {
    * to review and run. Runs nothing itself and needs no connection.
    */
   migrationScript?(diff: SchemaDiff, schema: ObjectRef): MigrationScript;
+
+  /**
+   * Imports: makes an empty table called `name` in `parent` (a schema, or a
+   * database on engines without schemas; for SQLite, the root, path []), and
+   * returns its ref. Every column allows nulls and there is no primary key.
+   * Document stores make a collection and ignore `columns`. Throws
+   * `invalid-input` for a bad name or type (see `createTableStatement`).
+   * Present exactly when `capabilities.tableCreation` is.
+   */
+  createTable?(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef>;
 }
 
 /** One statement of a query, as `analyzeQuery` sees it. */

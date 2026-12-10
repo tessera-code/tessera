@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ChangeSet, HostKeyInfo, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
-import type { ExportRequest, SchemaLocation } from "../shared/ipc";
+import type { ExportRequest, ImportFileOptions, ImportRequest, SchemaLocation } from "../shared/ipc";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
 import { connectionOptionsSchema, engineSchema, sshSettingsSchema } from "./storage/schema";
 
@@ -151,3 +151,36 @@ export const schemaLocationSchema = z.strictObject({
   connectionId: connectionIdSchema,
   schema: objectRefSchema.refine((ref) => ref.kind === "schema" || ref.kind === "database", "Expected a schema or database."),
 }) satisfies z.ZodType<SchemaLocation>;
+
+export const importFileIdSchema = z.uuid();
+
+export const importFileOptionsSchema = z.strictObject({
+  header: z.boolean(),
+  delimiter: z.string().length(1).optional(),
+  sheet: z.string().min(1).max(200).optional(),
+}) satisfies z.ZodType<ImportFileOptions>;
+
+const columnKindSchema = z.enum(["text", "integer", "number", "boolean", "date", "datetime"]);
+
+export const importRequestSchema = z.strictObject({
+  requestId: requestIdSchema,
+  connectionId: connectionIdSchema,
+  fileId: importFileIdSchema,
+  options: importFileOptionsSchema,
+  destination: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("existing"), target: objectRefSchema }),
+    // The parent may be the whole connection (path []) on engines whose tables are at the top, such as SQLite.
+    z.strictObject({ kind: z.literal("new"), parent: objectRefSchema.extend({ path: z.array(name).max(10) }), name: z.string().min(1).max(200) }),
+  ]),
+  columns: z
+    .array(
+      z.strictObject({
+        source: z.number().int().min(0).max(100_000),
+        target: z.string().min(1).max(200),
+        kind: columnKindSchema,
+        type: z.string().max(100).optional(),
+      }),
+    )
+    .min(1)
+    .max(5_000),
+}) satisfies z.ZodType<ImportRequest>;
