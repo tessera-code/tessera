@@ -6,7 +6,9 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CancelledError, type FieldInfo, type RecordBatch } from "@tessera/core";
 import type { CsvOptions } from "../../shared/ipc";
-import { writeCsv } from "./write-csv";
+import ExcelJS from "exceljs";
+import { jsonFormat } from "./formats";
+import { cellValue, sheetName, writeCsv, writeText, writeXlsx, XLSX_MAX_CELL } from "./write-file";
 
 const options: CsvOptions = {
   delimiter: ",",
@@ -150,5 +152,82 @@ describe("writeCsv", () => {
     const text = await readFile(path, "utf8");
     expect(text.split("\r\n")).toHaveLength(total + 2);
     expect(text.endsWith('999998,customer 999998,1249997.5,"a, b"\r\n999999,customer 999999,1249998.75,\r\n')).toBe(true);
+  });
+});
+
+describe("writeText", () => {
+  it("writes JSON, keeping fields that only some records have", async () => {
+    const path = join(dir, "out.json");
+    const result = await writeText(from({ fields: [field("a")], records: [{ a: 1 }] }, { fields: [field("a"), field("b")], records: [{ a: 2, b: "x" }] }), path, jsonFormat({ style: "array" }));
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual([{ a: 1 }, { a: 2, b: "x" }]);
+    expect(result.skippedFields).toEqual([]);
+  });
+});
+
+describe("writeXlsx", () => {
+  async function readBack(path: string) {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(path);
+    return workbook.worksheets.map((sheet) => ({
+      name: sheet.name,
+      rows: sheet.getSheetValues().slice(1).map((row) => (Array.isArray(row) ? row.slice(1) : row)),
+    }));
+  }
+
+  it("writes a header and typed cells", async () => {
+    const path = join(dir, "out.xlsx");
+    const fields = [field("id"), field("name"), field("ok"), field("doc")];
+    const result = await writeXlsx(
+      from({ fields, records: [{ id: 1, name: "Ada", ok: true, doc: { a: 1 } }, { id: 2.5, name: null, ok: false, doc: null }] }),
+      path,
+      { header: true, sheetName: "people" },
+    );
+    expect(result).toMatchObject({ rows: 2, skippedFields: [] });
+    expect(result.bytes).toBe((await stat(path)).size);
+    expect(await readBack(path)).toEqual([
+      {
+        name: "people",
+        rows: [
+          ["id", "name", "ok", "doc"],
+          [1, "Ada", true, '{"a":1}'],
+          [2.5, undefined, false],
+        ],
+      },
+    ]);
+  });
+
+  it("goes on to more sheets when one is full, repeating the header", async () => {
+    const path = join(dir, "out.xlsx");
+    const fields = [field("n")];
+    await writeXlsx(from({ fields, records: [1, 2, 3, 4, 5].map((n) => ({ n })) }), path, { header: true, sheetName: "nums", maxRowsPerSheet: 3 });
+    expect(await readBack(path)).toEqual([
+      { name: "nums", rows: [["n"], [1], [2]] },
+      { name: "nums (2)", rows: [["n"], [3], [4]] },
+      { name: "nums (3)", rows: [["n"], [5]] },
+    ]);
+  });
+
+  it("writes an empty sheet for no rows, and leaves no file when cancelled", async () => {
+    const path = join(dir, "empty.xlsx");
+    expect((await writeXlsx(from(), path, { header: false, sheetName: "x" })).rows).toBe(0);
+    expect((await readBack(path))[0]?.name).toBe("x");
+
+    const controller = new AbortController();
+    async function* endless(): AsyncGenerator<RecordBatch> {
+      for (let i = 0; ; i++) {
+        if (i === 3) controller.abort();
+        yield { fields: [field("n")], records: [{ n: i }] };
+      }
+    }
+    await expect(writeXlsx(endless(), join(dir, "c.xlsx"), { header: true, sheetName: "c" }, { signal: controller.signal })).rejects.toBeInstanceOf(CancelledError);
+    expect((await readdir(dir)).sort()).toEqual(["empty.xlsx"]);
+  });
+
+  it("makes valid sheet names and cuts text a cell can't hold", () => {
+    expect(sheetName("a/b:c[1]")).toBe("a_b_c_1_");
+    expect(sheetName("x".repeat(40), " (2)")).toHaveLength(31);
+    expect(sheetName("")).toBe("Export");
+    expect((cellValue("y".repeat(XLSX_MAX_CELL + 5)) as string).length).toBe(XLSX_MAX_CELL);
+    expect(cellValue(Number.NaN)).toBeNull();
   });
 });

@@ -52,7 +52,7 @@ const api: TesseraBridge = {
     compareSchemas: (source, target) => ipcRenderer.invoke(IpcChannel.dbCompareSchemas, source, target),
   },
   exports: {
-    csv: (request) => ipcRenderer.invoke(IpcChannel.exportsCsv, request),
+    start: (request) => ipcRenderer.invoke(IpcChannel.exportsStart, request),
     cancel: (requestId) => ipcRenderer.invoke(IpcChannel.exportsCancel, requestId),
     reveal: (path) => ipcRenderer.invoke(IpcChannel.exportsReveal, path),
   },

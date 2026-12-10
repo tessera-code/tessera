@@ -131,18 +131,19 @@ export interface TesseraApi {
   };
   exports: {
     /**
-     * Asks where to save (suggesting `request.fileName`), then writes
-     * `request.source` there as CSV, streaming it from the database so even
-     * millions of rows use little memory. Progress arrives as
+     * Asks where to save (suggesting `request.fileName` with the format's
+     * extension), then writes `request.source` there as CSV, Excel, JSON or
+     * SQL INSERT statements, streaming it from the database so even millions
+     * of rows use little memory. Progress arrives as
      * `onExportProgress` events with `request.requestId`. Resolves to null
      * when the user closes the save dialog. Until it finishes, the file is
      * written next to its destination under a temporary name, so a cancelled
      * or failed export never leaves a partial file in its place.
      */
-    csv(request: CsvExportRequest): Promise<CsvExportResult | null>;
-    /** Stops a running export; `csv` then fails with code `cancelled`. */
+    start(request: ExportRequest): Promise<ExportResult | null>;
+    /** Stops a running export; `start` then fails with code `cancelled`. */
     cancel(requestId: string): Promise<void>;
-    /** Shows a file `csv` wrote, in the system's file manager. */
+    /** Shows a file `start` wrote, in the system's file manager. */
     reveal(path: string): Promise<void>;
   };
   ssh: {
@@ -184,7 +185,7 @@ export interface TesseraEvents {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
   /** "Check for Updates…" in the app menu: show the update status. */
   onShowUpdates(listener: () => void): () => void;
-  /** A running `exports.csv`, about four times a second. */
+  /** A running `exports.start`, about four times a second. */
   onExportProgress(listener: (progress: ExportProgress) => void): () => void;
 }
 
@@ -342,18 +343,49 @@ export type ExportSource =
   /** Rows the UI already has, such as a query result as shown. */
   | { kind: "rows"; fields: FieldInfo[]; records: DataRecord[] };
 
-export interface CsvExportRequest {
+/** Excel workbooks: one sheet, or more when there are more rows than a sheet holds. */
+export interface XlsxOptions {
+  /** A first row with the column names, in bold and frozen. */
+  header: boolean;
+}
+
+/** JSON: one array of objects, or JSON Lines (an object per line, for tools that stream). */
+export interface JsonOptions {
+  style: "array" | "lines";
+}
+
+/** The SQL dialects INSERT statements can be written in. */
+export type SqlDialect = "postgres" | "mysql" | "sqlserver" | "oracle" | "sqlite";
+
+export interface SqlOptions {
+  dialect: SqlDialect;
+  /** The table the statements insert into; "schema.table" names a schema too. */
+  table: string;
+  /** Rows per INSERT statement (Oracle always takes one). */
+  rowsPerStatement: number;
+}
+
+export type ExportFormat = "csv" | "xlsx" | "json" | "sql";
+
+export type ExportOptions =
+  | { format: "csv"; csv: CsvOptions }
+  | { format: "xlsx"; xlsx: XlsxOptions }
+  | { format: "json"; json: JsonOptions }
+  | { format: "sql"; sql: SqlOptions };
+
+export interface ExportRequest {
   /** A fresh UUID: it names the export in progress events and for `cancel`. */
   requestId: string;
   source: ExportSource;
-  options: CsvOptions;
-  /** Suggested in the save dialog, e.g. "orders.csv". */
+  options: ExportOptions;
+  /** Suggested in the save dialog, without an extension, e.g. "orders". */
   fileName: string;
 }
 
-export interface CsvExportResult {
+export interface ExportResult {
   path: string;
   rows: number;
+  /** The file's size. */
   bytes: number;
   durationMs: number;
   /**
@@ -366,6 +398,7 @@ export interface CsvExportResult {
 export interface ExportProgress {
   requestId: string;
   rows: number;
+  /** Bytes written so far; 0 for Excel, whose size is only known at the end. */
   bytes: number;
 }
 
@@ -458,7 +491,7 @@ export const IpcChannel = {
   dbPutKey: "db:put-key",
   dbCancel: "db:cancel",
   dbCompareSchemas: "db:compare-schemas",
-  exportsCsv: "exports:csv",
+  exportsStart: "exports:start",
   exportsCancel: "exports:cancel",
   exportsReveal: "exports:reveal",
   eventExportProgress: "event:export-progress",
