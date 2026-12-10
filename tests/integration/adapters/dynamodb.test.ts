@@ -50,7 +50,7 @@ defineAdapterContract(
       queries: {
         selectAll: `SELECT * FROM "${CONTRACT_TABLE}"`,
         invalid: "SELEC nonsense FROM nowhere",
-        slow: `SELECT id FROM "${SLOW_TABLE}" WHERE pad = 'never'`,
+        slow: `SELECT "id" FROM "${SLOW_TABLE}" WHERE "pad" = 'never'`,
         destructive: `DELETE FROM "${CONTRACT_TABLE}"`,
       },
       teardown: async () => {
