@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ChangeSet, HostKeyInfo, KeyInput, ObjectRef, ReadOptions } from "@tessera/core";
-import type { CsvExportRequest, SchemaLocation } from "../shared/ipc";
+import type { ExportRequest, SchemaLocation } from "../shared/ipc";
 import { connectionIdSchema, passwordSchema } from "./connections/connection-service";
 import { connectionOptionsSchema, engineSchema, sshSettingsSchema } from "./storage/schema";
 
@@ -113,7 +113,7 @@ export const imageDataSchema = z.union([z.string().max(MAX_IMAGE), z.instanceof(
 
 const fieldInfoSchema = z.strictObject({ name, type: z.string().max(1000), nullable: z.boolean(), isPrimaryKey: z.boolean() });
 
-export const csvExportRequestSchema = z.strictObject({
+export const exportRequestSchema = z.strictObject({
   requestId: requestIdSchema,
   source: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("table"), connectionId: connectionIdSchema, target: objectRefSchema, filters: filtersSchema.optional(), sort: sortSchema.optional() }),
@@ -121,14 +121,29 @@ export const csvExportRequestSchema = z.strictObject({
     // A query result as shown: at most what runQuery keeps (10,000 rows), with room to spare.
     z.strictObject({ kind: z.literal("rows"), fields: z.array(fieldInfoSchema).max(10_000), records: z.array(recordSchema).max(100_000) }),
   ]),
-  options: z.strictObject({
-    delimiter: z.enum([",", ";", "	", "|"]),
-    header: z.boolean(),
-    encoding: z.enum(["utf8", "utf8-bom", "utf16le", "latin1"]),
-    nullText: z.string().max(20),
-  }),
+  options: z.discriminatedUnion("format", [
+    z.strictObject({
+      format: z.literal("csv"),
+      csv: z.strictObject({
+        delimiter: z.enum([",", ";", "	", "|"]),
+        header: z.boolean(),
+        encoding: z.enum(["utf8", "utf8-bom", "utf16le", "latin1"]),
+        nullText: z.string().max(20),
+      }),
+    }),
+    z.strictObject({ format: z.literal("xlsx"), xlsx: z.strictObject({ header: z.boolean() }) }),
+    z.strictObject({ format: z.literal("json"), json: z.strictObject({ style: z.enum(["array", "lines"]) }) }),
+    z.strictObject({
+      format: z.literal("sql"),
+      sql: z.strictObject({
+        dialect: z.enum(["postgres", "mysql", "sqlserver", "oracle", "sqlite"]),
+        table: z.string().min(1).max(300),
+        rowsPerStatement: z.number().int().min(1).max(1000),
+      }),
+    }),
+  ]),
   fileName: z.string().max(500),
-}) satisfies z.ZodType<CsvExportRequest>;
+}) satisfies z.ZodType<ExportRequest>;
 
 export const exportedPathSchema = z.string().min(1).max(4096);
 

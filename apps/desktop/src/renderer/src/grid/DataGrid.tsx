@@ -160,8 +160,9 @@ export function DataGrid({
   const data = useTableData(connectionId, target, sort, filters);
   const name = target.path[target.path.length - 1];
   const exporting = {
-    title: `Export ${name ?? "rows"} as CSV`,
+    title: `Export ${name ?? "rows"}`,
     fileName: exportFileName(name),
+    tableName: name,
     choices: (): ExportChoice[] => [
       {
         label: "All rows",
@@ -216,7 +217,7 @@ export function ResultGrid({
   );
   const shown = result.records.length.toLocaleString();
   const exporting = {
-    title: "Export the result as CSV",
+    title: "Export the result",
     fileName: exportFileName(undefined),
     choices: (): ExportChoice[] => {
       const asShown: ExportChoice = {
@@ -272,8 +273,8 @@ function GridView({
   /** Without it the grid is read-only. */
   edit?: GridEditing | undefined;
   cappedMessage?: string | undefined;
-  /** Offers "Export CSV…"; `choices` is read when the dialog opens. */
-  exporting?: { title: string; fileName: string; choices: () => ExportChoice[] } | undefined;
+  /** Offers "Export…"; `choices` is read when the dialog opens. */
+  exporting?: { title: string; fileName: string; tableName?: string | undefined; choices: () => ExportChoice[] } | undefined;
   onNotice: (text: string) => void;
 }) {
   const [exportChoices, setExportChoices] = useState<ExportChoice[] | null>(null);
@@ -955,9 +956,9 @@ function GridView({
             type="button"
             className="hover:text-text"
             onClick={() => setExportChoices(exporting.choices())}
-            title={pending > 0 ? "Export as CSV (what's saved in the database: staged changes aren't included)" : "Export as CSV"}
+            title={pending > 0 ? "Export as CSV, Excel, JSON or SQL (what's saved in the database: staged changes aren't included)" : "Export as CSV, Excel, JSON or SQL"}
           >
-            Export CSV…
+            Export…
           </button>
         )}
         {data.reload && (
@@ -970,6 +971,7 @@ function GridView({
         <ExportDialog
           title={exporting.title}
           fileName={exporting.fileName}
+          tableName={exporting.tableName}
           choices={exportChoices}
           onClose={() => {
             setExportChoices(null);

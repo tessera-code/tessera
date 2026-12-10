@@ -43,6 +43,7 @@
     "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*",
     "electron-updater": "^6.8.11",
+    "exceljs": "^4.4.0",
     "monaco-editor": "^0.58.0",
     "mysql2": "^3.26.1",
     "oracledb": "^26.1.0",

@@ -10,7 +10,7 @@ import {
   changeSetSchema,
   connectionIdSchema,
   connectionTestInputSchema,
-  csvExportRequestSchema,
+  exportRequestSchema,
   dataRecordSchema,
   exportedPathSchema,
   filePickerOptionsSchema,
@@ -162,7 +162,7 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
   handle(IpcChannel.dbCompareSchemas, [schemaLocationSchema, schemaLocationSchema], (source, target) => sessions.compareSchemas(source, target));
 
   // CSV export (see ExportService).
-  handle(IpcChannel.exportsCsv, [csvExportRequestSchema], (request) => exports.csv(request));
+  handle(IpcChannel.exportsStart, [exportRequestSchema], (request) => exports.start(request));
   handle(IpcChannel.exportsCancel, [requestIdSchema], (requestId) => exports.cancel(requestId));
   handle(IpcChannel.exportsReveal, [exportedPathSchema], (path) => exports.reveal(path));
 

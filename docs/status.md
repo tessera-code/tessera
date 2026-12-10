@@ -23,8 +23,10 @@ things stand and what's next.
   - A Monaco editor with autocomplete and history.
   - Destructive statements ask first.
   - Cancelling works.
-- **Export:** CSV from any table, filtered view or query result. It streams, so millions of
-  rows are fine.
+- **Export:** CSV, Excel, JSON (an array or JSON Lines) or SQL INSERT statements (for
+  PostgreSQL, MySQL, SQL Server, Oracle or SQLite), from any table, filtered view or query
+  result. It streams, so millions of rows are fine; Excel goes on to a new sheet past a
+  sheet's 1,048,576 rows.
 - **Schema compare (PostgreSQL):** compares two schemas, on one server or two, shows each
   table and view side by side, and writes the migration script to copy or open in the query
   editor.
@@ -60,7 +62,8 @@ things stand and what's next.
   - The website: #37.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
-  - #31 Import and export wizards (it builds on the CSV export).
+  - #31 Import and export wizards: the export formats are done (first of two PRs); the
+    import wizard (CSV, Excel, JSON into a table) is next.
   - #34 AI query assistance.
 
 ## Known limits and follow-ups

@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CSV_OPTIONS, exportFileName, formatBytes, loadCsvOptions, nullTextProblem, progressFraction, progressText, saveCsvOptions } from "./export-model";
+import {
+  DEFAULT_CSV_OPTIONS,
+  exportFileName,
+  exportOptions,
+  exportProblem,
+  formatBytes,
+  loadCsvOptions,
+  loadExportSettings,
+  nullTextProblem,
+  progressFraction,
+  progressText,
+  saveCsvOptions,
+  saveExportSettings,
+} from "./export-model";
 
 function memoryStorage(initial?: string) {
   let value: string | null = initial ?? null;
@@ -31,8 +44,8 @@ describe("CSV export options", () => {
 
 describe("export names and progress", () => {
   it("names the file after the table, or the time for a query result", () => {
-    expect(exportFileName("orders")).toBe("orders.csv");
-    expect(exportFileName(undefined, new Date(2026, 11, 3, 9, 5))).toBe("query-result-2026-12-03-0905.csv");
+    expect(exportFileName("orders")).toBe("orders");
+    expect(exportFileName(undefined, new Date(2026, 11, 3, 9, 5))).toBe("query-result-2026-12-03-0905");
   });
 
   it("describes progress", () => {
@@ -46,5 +59,31 @@ describe("export names and progress", () => {
     expect(progressFraction(250, 1000)).toBe(0.25);
     expect(progressFraction(2000, 1000)).toBe(1);
     expect(progressFraction(10)).toBeUndefined();
+  });
+});
+
+describe("export settings", () => {
+  const memory = () => {
+    const items = new Map<string, string>();
+    return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
+  };
+
+  it("remembers the format and each format's options, and falls back on bad values", () => {
+    const storage = memory();
+    expect(loadExportSettings(storage).format).toBe("csv");
+    const settings = { ...loadExportSettings(storage), format: "sql" as const, sql: { dialect: "mysql" as const, rowsPerStatement: 50 } };
+    saveExportSettings(settings, storage);
+    expect(loadExportSettings(storage)).toEqual(settings);
+    storage.setItem("tessera.exportSettings", JSON.stringify({ format: "pdf", sql: { dialect: "db2", rowsPerStatement: 5000 } }));
+    expect(loadExportSettings(storage)).toMatchObject({ format: "csv", sql: { dialect: "postgres", rowsPerStatement: 100 } });
+  });
+
+  it("builds the request's options, and checks the table name for SQL", () => {
+    const settings = { ...loadExportSettings(memory()), format: "sql" as const };
+    expect(exportOptions(settings, " orders ")).toEqual({ format: "sql", sql: { dialect: "postgres", rowsPerStatement: 100, table: "orders" } });
+    expect(exportProblem(settings, "")).toMatch(/name of the table/);
+    expect(exportProblem(settings, "public.orders")).toBeUndefined();
+    expect(exportOptions({ ...settings, format: "xlsx" }, "x")).toEqual({ format: "xlsx", xlsx: { header: true } });
+    expect(progressText(5, 0)).toBe("5 rows");
   });
 });

@@ -7,7 +7,7 @@ import type { AdapterFactory, ConnectionConfig, ObjectRef } from "@tessera/core"
 import type { CsvOptions, ExportProgress } from "../../shared/ipc";
 import { AdapterRegistry } from "../adapters/registry";
 import { SessionManager } from "../sessions/session-manager";
-import { ExportService, safeFileName } from "./export-service";
+import { ExportService, extension, safeFileName } from "./export-service";
 
 const ID = "6f1c2c7e-8d1b-4f6a-9b0e-2a7c1d3e4f5a";
 const customers: ObjectRef = { path: ["demo", "customers"], kind: "table" };
@@ -64,7 +64,7 @@ const lines = async (path: string) => (await readFile(path, "utf8")).trimEnd().s
 describe("ExportService", () => {
   it("exports a whole table with the grid's filters and sort, in batches", async () => {
     const { exports, progress, chooseDestination } = await setup();
-    const result = await exports.csv({
+    const result = await exports.start({
       requestId: crypto.randomUUID(),
       source: {
         kind: "table",
@@ -73,7 +73,7 @@ describe("ExportService", () => {
         filters: [{ field: "id", op: "lte", value: 3 }],
         sort: [{ field: "id", direction: "desc" }],
       },
-      options,
+      options: { format: "csv", csv: options },
       fileName: "customers",
     });
     expect(chooseDestination).toHaveBeenCalledWith("customers.csv");
@@ -90,14 +90,14 @@ describe("ExportService", () => {
 
   it("pages through read on engines that can't stream", async () => {
     const { exports } = await setup({ factory: pagingOnly });
-    const result = await exports.csv({
+    const result = await exports.start({
       requestId: crypto.randomUUID(),
       source: {
         kind: "table",
         connectionId: ID,
         target: { path: ["demo", "orders"], kind: "table" },
       },
-      options,
+      options: { format: "csv", csv: options },
       fileName: "orders.csv",
     });
     expect(result!.rows).toBe(1000);
@@ -106,14 +106,14 @@ describe("ExportService", () => {
 
   it("runs a query again to export every row", async () => {
     const { exports } = await setup();
-    const result = await exports.csv({
+    const result = await exports.start({
       requestId: crypto.randomUUID(),
       source: {
         kind: "query",
         connectionId: ID,
         text: "SELECT * FROM orders;",
       },
-      options,
+      options: { format: "csv", csv: options },
       fileName: "q.csv",
     });
     expect(result!.rows).toBe(1000);
@@ -122,10 +122,10 @@ describe("ExportService", () => {
   it("only runs a query again when that's safe", async () => {
     const run = async (factory: AdapterFactory, text: string) => {
       const { exports } = await setup({ factory });
-      return exports.csv({
+      return exports.start({
         requestId: crypto.randomUUID(),
         source: { kind: "query", connectionId: ID, text },
-        options,
+        options: { format: "csv", csv: options },
         fileName: "q.csv",
       });
     };
@@ -151,10 +151,10 @@ describe("ExportService", () => {
   it("exports rows the UI already has, without a connection", async () => {
     const { exports } = await setup();
     const fields = [{ name: "n", type: "int", nullable: false, isPrimaryKey: false }];
-    const result = await exports.csv({
+    const result = await exports.start({
       requestId: crypto.randomUUID(),
       source: { kind: "rows", fields, records: [{ n: 1 }, { n: 2 }] },
-      options: { ...options, header: false },
+      options: { format: "csv", csv: { ...options, header: false } },
       fileName: "r.csv",
     });
     expect(await readFile(result!.path, "utf8")).toBe("1\r\n2\r\n");
@@ -163,10 +163,10 @@ describe("ExportService", () => {
   it("does nothing when the save dialog is closed", async () => {
     const { exports } = await setup({ destination: null });
     expect(
-      await exports.csv({
+      await exports.start({
         requestId: crypto.randomUUID(),
         source: { kind: "table", connectionId: ID, target: customers },
-        options,
+        options: { format: "csv", csv: options },
         fileName: "c.csv",
       }),
     ).toBeNull();
@@ -175,10 +175,10 @@ describe("ExportService", () => {
   it("refuses NULL text that would break the file, before asking where to save", async () => {
     const { exports, chooseDestination } = await setup();
     await expect(
-      exports.csv({
+      exports.start({
         requestId: crypto.randomUUID(),
         source: { kind: "table", connectionId: ID, target: customers },
-        options: { ...options, nullText: "a,b" },
+        options: { format: "csv", csv: { ...options, nullText: "a,b" } },
         fileName: "c.csv",
       }),
     ).rejects.toMatchObject({ code: "invalid-input" });
@@ -188,14 +188,14 @@ describe("ExportService", () => {
   it("cancels a running export and leaves no file behind", async () => {
     const { exports, progress } = await setup();
     const requestId = crypto.randomUUID();
-    const running = exports.csv({
+    const running = exports.start({
       requestId,
       source: {
         kind: "table",
         connectionId: ID,
         target: { path: ["demo", "orders"], kind: "table" },
       },
-      options,
+      options: { format: "csv", csv: options },
       fileName: "o.csv",
     });
     exports.cancel(requestId);
@@ -207,10 +207,10 @@ describe("ExportService", () => {
 
   it("shows only files it exported", async () => {
     const { exports, shown } = await setup();
-    const result = await exports.csv({
+    const result = await exports.start({
       requestId: crypto.randomUUID(),
       source: { kind: "table", connectionId: ID, target: customers },
-      options,
+      options: { format: "csv", csv: options },
       fileName: "c.csv",
     });
     exports.reveal(result!.path);
@@ -225,5 +225,11 @@ describe("safeFileName", () => {
     expect(safeFileName("orders.CSV")).toBe("orders.csv");
     expect(safeFileName("../a/b:c*?.csv")).toBe(".._a_b_c__.csv");
     expect(safeFileName("  ")).toBe("export.csv");
+  });
+
+  it("uses each format's extension", () => {
+    expect(safeFileName("orders", extension({ format: "xlsx", xlsx: { header: true } }))).toBe("orders.xlsx");
+    expect(safeFileName("orders", extension({ format: "json", json: { style: "lines" } }))).toBe("orders.jsonl");
+    expect(safeFileName("orders.SQL", extension({ format: "sql", sql: { dialect: "mysql", table: "t", rowsPerStatement: 1 } }))).toBe("orders.sql");
   });
 });

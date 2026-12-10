@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import type { CsvExportResult, CsvOptions, ExportSource, IpcError } from "../../../shared/ipc";
+import type { CsvOptions, ExportResult, ExportSource, IpcError } from "../../../shared/ipc";
 import { api, events } from "../api";
 import { Alert } from "../connections/ConnectionForm";
 import { toIpcError } from "../connections/useConnections";
 import { Button, Dialog, Spinner } from "../components/ui";
-import { DELIMITERS, ENCODINGS, formatBytes, loadCsvOptions, nullTextProblem, progressFraction, progressText, saveCsvOptions } from "./export-model";
+import {
+  DELIMITERS,
+  DIALECTS,
+  ENCODINGS,
+  exportOptions,
+  exportProblem,
+  FORMATS,
+  formatBytes,
+  loadExportSettings,
+  progressFraction,
+  progressText,
+  saveExportSettings,
+  type ExportSettings,
+} from "./export-model";
 
 /** One thing the dialog can export, e.g. "Rows shown" or "All rows". */
 export interface ExportChoice {
@@ -18,17 +31,34 @@ export interface ExportChoice {
 type Phase =
   | { phase: "options"; error?: IpcError }
   | { phase: "running"; requestId: string; rows: number; bytes: number }
-  | { phase: "done"; result: CsvExportResult };
+  | { phase: "done"; result: ExportResult };
 
 const inputClass = "w-full rounded-md border border-border bg-bg px-3 py-1.5 text-sm outline-none focus:border-accent";
 
 /**
- * Exports to CSV: options first (remembered for next time), then the save
- * dialog, then progress with Cancel. The file is written by the main
- * process, streaming from the database, so any number of rows works.
+ * Exports to CSV, Excel, JSON or SQL INSERT statements: the format and its
+ * options first (remembered for next time), then the save dialog, then
+ * progress with Cancel. The file is written by the main process, streaming
+ * from the database, so any number of rows works.
  */
-export function ExportDialog({ title, fileName, choices, onClose }: { title: string; fileName: string; choices: ExportChoice[]; onClose: () => void }) {
-  const [options, setOptions] = useState<CsvOptions>(loadCsvOptions);
+export function ExportDialog({
+  title,
+  fileName,
+  tableName,
+  choices,
+  onClose,
+}: {
+  title: string;
+  /** Suggested in the save dialog, without an extension. */
+  fileName: string;
+  /** What SQL INSERT statements insert into, to start with. */
+  tableName?: string | undefined;
+  choices: ExportChoice[];
+  onClose: () => void;
+}) {
+  const [settings, setSettings] = useState<ExportSettings>(loadExportSettings);
+  const [table, setTable] = useState(tableName ?? "query_result");
+  const options = settings.csv;
   const [choice, setChoice] = useState(0);
   const [state, setState] = useState<Phase>({ phase: "options" });
   const requestId = state.phase === "running" ? state.requestId : undefined;
@@ -47,16 +77,16 @@ export function ExportDialog({ title, fileName, choices, onClose }: { title: str
     });
   }, [requestId]);
 
-  const problem = nullTextProblem(options);
+  const problem = exportProblem(settings, table);
   const selected = choices[choice] ?? choices[0]!;
 
   const start = async () => {
     if (problem) return;
-    saveCsvOptions(options);
+    saveExportSettings(settings);
     const id = crypto.randomUUID();
     setState({ phase: "running", requestId: id, rows: 0, bytes: 0 });
     try {
-      const result = await api.exports.csv({ requestId: id, source: selected.source, options, fileName });
+      const result = await api.exports.start({ requestId: id, source: selected.source, options: exportOptions(settings, table), fileName });
       if (!live.current) return;
       setState(result ? { phase: "done", result } : { phase: "options" });
     } catch (err) {
@@ -120,7 +150,8 @@ export function ExportDialog({ title, fileName, choices, onClose }: { title: str
     );
   }
 
-  const set = <K extends keyof CsvOptions>(key: K, value: CsvOptions[K]) => setOptions((o) => ({ ...o, [key]: value }));
+  const set = <K extends keyof CsvOptions>(key: K, value: CsvOptions[K]) => setSettings((s) => ({ ...s, csv: { ...s.csv, [key]: value } }));
+  const format = settings.format;
   const error = state.error;
 
   return (
@@ -150,58 +181,166 @@ export function ExportDialog({ title, fileName, choices, onClose }: { title: str
         )}
         {choices.length === 1 && selected.description && <p className="text-sm text-muted">{selected.description}</p>}
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="export-delimiter" className="mb-1.5 block text-sm font-medium">
-              Delimiter
-            </label>
-            <select id="export-delimiter" className={inputClass} value={options.delimiter} onChange={(e) => set("delimiter", e.target.value as CsvOptions["delimiter"])}>
-              {DELIMITERS.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="export-null" className="mb-1.5 block text-sm font-medium">
-              NULL as
-            </label>
-            <input
-              id="export-null"
-              className={`${inputClass} font-mono ${problem ? "border-danger" : ""}`}
-              value={options.nullText}
-              placeholder="(empty)"
-              spellCheck={false}
-              maxLength={20}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby="export-null-help"
-              onChange={(e) => set("nullText", e.target.value)}
-            />
-          </div>
-        </div>
-        <p id="export-null-help" className={`-mt-2 text-xs ${problem ? "text-danger" : "text-muted"}`}>
-          {problem ?? "A value that reads the same as NULL is quoted, so the two stay apart."}
-        </p>
-
-        <div>
-          <label htmlFor="export-encoding" className="mb-1.5 block text-sm font-medium">
-            Encoding
-          </label>
-          <select id="export-encoding" className={inputClass} value={options.encoding} onChange={(e) => set("encoding", e.target.value as CsvOptions["encoding"])}>
-            {ENCODINGS.map((enc) => (
-              <option key={enc.value} value={enc.value}>
-                {enc.label}
-              </option>
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Format</legend>
+          <div role="radiogroup" className="grid grid-cols-4 gap-1 rounded-md border border-border p-1">
+            {FORMATS.map((f) => (
+              <label
+                key={f.value}
+                className={`cursor-pointer rounded px-2 py-1 text-center text-sm ${format === f.value ? "bg-accent text-white" : "hover:bg-white/5"}`}
+              >
+                <input type="radio" name="export-format" className="sr-only" checked={format === f.value} onChange={() => setSettings((s) => ({ ...s, format: f.value }))} />
+                {f.label}
+              </label>
             ))}
-          </select>
-          {options.encoding === "latin1" && <p className="mt-1 text-xs text-muted">Characters Latin-1 can't hold are written as “?”.</p>}
-        </div>
+          </div>
+          <p className="mt-1.5 text-xs text-muted">{FORMATS.find((f) => f.value === format)?.help}</p>
+        </fieldset>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="accent-accent" checked={options.header} onChange={(e) => set("header", e.target.checked)} />
-          First row has the column names
-        </label>
+        {format === "xlsx" && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="accent-accent" checked={settings.xlsx.header} onChange={(e) => setSettings((s) => ({ ...s, xlsx: { header: e.target.checked } }))} />
+            First row has the column names
+          </label>
+        )}
+
+        {format === "json" && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1.5 text-sm font-medium">Layout</legend>
+            {(
+              [
+                ["array", "One array of objects", "What most tools expect."],
+                ["lines", "JSON Lines (.jsonl)", "One object per line, for tools that read a line at a time."],
+              ] as const
+            ).map(([style, label, help]) => (
+              <label key={style} className="flex items-start gap-2 text-sm">
+                <input type="radio" name="export-json" className="mt-0.5 accent-accent" checked={settings.json.style === style} onChange={() => setSettings((s) => ({ ...s, json: { style } }))} />
+                <span>
+                  {label}
+                  <span className="block text-xs text-muted">{help}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+
+        {format === "sql" && (
+          <>
+            <div>
+              <label htmlFor="export-table" className="mb-1.5 block text-sm font-medium">
+                Insert into table
+              </label>
+              <input
+                id="export-table"
+                className={`${inputClass} font-mono ${problem ? "border-danger" : ""}`}
+                value={table}
+                spellCheck={false}
+                maxLength={300}
+                aria-invalid={problem ? true : undefined}
+                aria-describedby="export-table-help"
+                onChange={(e) => setTable(e.target.value)}
+              />
+              <p id="export-table-help" className={`mt-1 text-xs ${problem ? "text-danger" : "text-muted"}`}>
+                {problem ?? "Write schema.table to name a schema too."}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="export-dialect" className="mb-1.5 block text-sm font-medium">
+                  For
+                </label>
+                <select
+                  id="export-dialect"
+                  className={inputClass}
+                  value={settings.sql.dialect}
+                  onChange={(e) => setSettings((s) => ({ ...s, sql: { ...s.sql, dialect: e.target.value as ExportSettings["sql"]["dialect"] } }))}
+                >
+                  {DIALECTS.map((d) => (
+                    <option key={d.value} value={d.value}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="export-rows-per" className="mb-1.5 block text-sm font-medium">
+                  Rows per INSERT
+                </label>
+                <input
+                  id="export-rows-per"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  className={inputClass}
+                  disabled={settings.sql.dialect === "oracle"}
+                  value={settings.sql.dialect === "oracle" ? 1 : settings.sql.rowsPerStatement}
+                  onChange={(e) => {
+                    const n = Math.max(1, Math.min(1000, Math.floor(Number(e.target.value) || 1)));
+                    setSettings((s) => ({ ...s, sql: { ...s.sql, rowsPerStatement: n } }));
+                  }}
+                />
+              </div>
+            </div>
+            {settings.sql.dialect === "oracle" && <p className="-mt-2 text-xs text-muted">Oracle takes one row per INSERT.</p>}
+          </>
+        )}
+
+        {format === "csv" && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="export-delimiter" className="mb-1.5 block text-sm font-medium">
+                  Delimiter
+                </label>
+                <select id="export-delimiter" className={inputClass} value={options.delimiter} onChange={(e) => set("delimiter", e.target.value as CsvOptions["delimiter"])}>
+                  {DELIMITERS.map((d) => (
+                    <option key={d.value} value={d.value}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="export-null" className="mb-1.5 block text-sm font-medium">
+                  NULL as
+                </label>
+                <input
+                  id="export-null"
+                  className={`${inputClass} font-mono ${problem ? "border-danger" : ""}`}
+                  value={options.nullText}
+                  placeholder="(empty)"
+                  spellCheck={false}
+                  maxLength={20}
+                  aria-invalid={problem ? true : undefined}
+                  aria-describedby="export-null-help"
+                  onChange={(e) => set("nullText", e.target.value)}
+                />
+              </div>
+            </div>
+            <p id="export-null-help" className={`-mt-2 text-xs ${problem ? "text-danger" : "text-muted"}`}>
+              {problem ?? "A value that reads the same as NULL is quoted, so the two stay apart."}
+            </p>
+
+            <div>
+              <label htmlFor="export-encoding" className="mb-1.5 block text-sm font-medium">
+                Encoding
+              </label>
+              <select id="export-encoding" className={inputClass} value={options.encoding} onChange={(e) => set("encoding", e.target.value as CsvOptions["encoding"])}>
+                {ENCODINGS.map((enc) => (
+                  <option key={enc.value} value={enc.value}>
+                    {enc.label}
+                  </option>
+                ))}
+              </select>
+              {options.encoding === "latin1" && <p className="mt-1 text-xs text-muted">Characters Latin-1 can't hold are written as “?”.</p>}
+            </div>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-accent" checked={options.header} onChange={(e) => set("header", e.target.checked)} />
+              First row has the column names
+            </label>
+          </>
+        )}
 
         {error &&
           (error.code === "cancelled" ? (
