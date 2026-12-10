@@ -1,0 +1,49 @@
+---
+import "../styles/site.css";
+import { REPO } from "../lib/release";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = "A desktop client for relational, document and key-value databases." } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, "") || "/";
+const nav = [
+  { href: "/download", label: "Download" },
+  { href: "/docs", label: "Docs" },
+  { href: `https://github.com/${REPO}`, label: "GitHub" },
+];
+const current = (href: string) => (path === href || (href !== "/" && path.startsWith(`${href}/`)) ? "page" : undefined);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{title === "Tessera" ? title : `${title} · Tessera`}</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="/"><img src="/favicon.svg" alt="" width="24" height="24" /> Tessera</a>
+        <nav aria-label="Main">
+          {nav.map((item) => <a href={item.href} aria-current={current(item.href)}>{item.label}</a>)}
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        Tessera is open source under the Apache-2.0 licence.
+        <a href={`https://github.com/${REPO}`}>Source code</a> ·
+        <a href={`https://github.com/${REPO}/issues`}>Report a problem</a>
+      </div>
+    </footer>
+  </body>
+</html>

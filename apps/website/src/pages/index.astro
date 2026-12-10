@@ -1,0 +1,58 @@
+---
+import Base from "../layouts/Base.astro";
+
+const engines = [
+  "PostgreSQL",
+  "MySQL and MariaDB",
+  "SQLite",
+  "SQL Server",
+  "Oracle",
+  "MongoDB",
+  "Redis",
+  "Cassandra",
+  "DynamoDB",
+];
+
+const features = [
+  { title: "Browse and edit", text: "Open any table, collection or key, filter and sort it, and change values in the grid. Edits are saved only when you say so." },
+  { title: "Query editor", text: "Run SQL, MongoDB shell commands, Redis commands, CQL or PartiQL, with results in a grid and a Cancel button for slow queries." },
+  { title: "Import and export", text: "Export results and tables to CSV, Excel, JSON or SQL, and import spreadsheets and CSV files into new or existing tables." },
+  { title: "ER diagrams and schema compare", text: "See how tables relate, and compare two PostgreSQL schemas to get the script that makes one match the other." },
+  { title: "SSH tunnels", text: "Reach databases behind a bastion host. Tessera opens the tunnel for you and reconnects if it drops." },
+  { title: "Safe by default", text: "Passwords stay in your operating system's keychain. Mark a connection read-only, or give production a red colour tag." },
+];
+---
+
+<Base title="Tessera">
+  <section style="padding: 2rem 0 3rem; max-width: 44rem;">
+    <h1 style="font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 1rem;">
+      One desktop app for all your databases
+    </h1>
+    <p class="muted" style="font-size: 1.15rem;">
+      Tessera lets you browse, query and edit relational, document and key-value databases from one app, on
+      Windows, macOS and Linux. It is free and open source.
+    </p>
+    <p style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 1.5rem;">
+      <a class="button primary" href="/download">Download Tessera</a>
+      <a class="button secondary" href="/docs/getting-started">Getting started</a>
+    </p>
+  </section>
+
+  <section>
+    <h2>What it does</h2>
+    <div class="grid">
+      {features.map((f) => (
+        <div class="card">
+          <h3>{f.title}</h3>
+          <p class="muted">{f.text}</p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <section style="margin-top: 3rem;">
+    <h2>Works with</h2>
+    <p class="muted">{engines.join(" · ")}</p>
+    <p><a href="/docs/connecting">How to connect to each one</a></p>
+  </section>
+</Base>
