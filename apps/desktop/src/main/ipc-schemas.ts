@@ -103,6 +103,14 @@ export const filePickerOptionsSchema = z.strictObject({
     .optional(),
 });
 
+/** A bare .svg or .png file name, and the picture: SVG text or PNG bytes, up to 64 MiB. */
+export const imageFileNameSchema = z
+  .string()
+  .max(200)
+  .regex(/^[^/\\]+\.(?:svg|png)$/i);
+const MAX_IMAGE = 64 * 1024 * 1024;
+export const imageDataSchema = z.union([z.string().max(MAX_IMAGE), z.instanceof(Uint8Array).refine((d) => d.byteLength <= MAX_IMAGE, "Too big")]);
+
 const fieldInfoSchema = z.strictObject({ name, type: z.string().max(1000), nullable: z.boolean(), isPrimaryKey: z.boolean() });
 
 export const csvExportRequestSchema = z.strictObject({

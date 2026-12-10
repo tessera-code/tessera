@@ -6,7 +6,8 @@ import { EngineBadge } from "./EngineBadge";
 import { connectionSubtitle, defaultDatabase } from "./form-model";
 import { Navigator } from "../navigator/Navigator";
 import { ObjectPanel } from "../navigator/ObjectPanel";
-import { closeTab, cycle, noTabs, openCompareTab, openQueryTab, openTab, setView, type Tab, type Tabs } from "../navigator/tabs";
+import { canDiagram } from "../diagram/er-model";
+import { closeTab, cycle, noTabs, openCompareTab, openDiagramTab, openQueryTab, openTab, setView, tabLabel, tabTitle, type Tab, type Tabs } from "../navigator/tabs";
 import { SchemaCatalog } from "../query/catalog";
 import { selectStatement } from "../query/query-model";
 import { KindIcon } from "../components/icons";
@@ -83,6 +84,8 @@ export function ConnectionView({
 const QueryPanel = lazy(() => import("../query/QueryPanel").then((m) => ({ default: m.QueryPanel })));
 // Schema compare uses Monaco too.
 const SchemaComparePanel = lazy(() => import("../compare/SchemaComparePanel").then((m) => ({ default: m.SchemaComparePanel })));
+// ER diagrams bring a layout library.
+const ErDiagramPanel = lazy(() => import("../diagram/ErDiagramPanel").then((m) => ({ default: m.ErDiagramPanel })));
 
 /** An open connection: the object tree beside tabs of opened objects. */
 function Workspace({
@@ -157,6 +160,8 @@ function Workspace({
         }
         onCopy={copy}
         onCompare={engine?.capabilities.schemaCompare ? (target) => setState((s) => openCompareTab(s, target)) : undefined}
+        onDiagram={engine?.capabilities.model === "relational" ? (target) => setState((s) => openDiagramTab(s, target)) : undefined}
+        canDiagram={(ref) => canDiagram(ref, engine?.capabilities)}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {state.tabs.length > 0 && (
@@ -167,6 +172,7 @@ function Workspace({
             onClose={requestClose}
             onNewQuery={() => newQuery()}
             dirty={dirty}
+            connectionName={connection.name}
           />
         )}
         {/* Every open tab stays mounted, so switching back keeps its rows, sort and scroll position. */}
@@ -188,6 +194,10 @@ function Workspace({
             ) : tab.kind === "query" ? (
               <Suspense fallback={<Spinner className="m-4 text-muted" />}>
                 <QueryPanel tabId={tab.id} connection={connection} engine={engine} initialText={tab.initialText} catalog={catalog} onNotice={setNotice} />
+              </Suspense>
+            ) : tab.kind === "diagram" ? (
+              <Suspense fallback={<Spinner className="m-4 text-muted" />}>
+                <ErDiagramPanel connection={connection} target={tab.target} onOpen={(target) => setState((s) => openTab(s, target, "data"))} onNotice={setNotice} />
               </Suspense>
             ) : (
               <Suspense fallback={<Spinner className="m-4 text-muted" />}>
@@ -238,8 +248,10 @@ function TabBar({
   onActivate,
   onClose,
   onNewQuery,
+  connectionName,
 }: {
   tabs: Tab[];
+  connectionName: string;
   active: string | null;
   dirty: Record<string, number>;
   onActivate: (id: string) => void;
@@ -250,8 +262,7 @@ function TabBar({
     <div role="tablist" aria-label="Open tabs" className="flex shrink-0 overflow-x-auto border-b border-border bg-panel">
       {tabs.map((tab) => {
         const selected = tab.id === active;
-        const name =
-          tab.kind === "object" ? tab.target.path[tab.target.path.length - 1] : tab.kind === "query" ? tab.title : `Compare ${tab.target.path[tab.target.path.length - 1]}`;
+        const name = tabLabel(tab, connectionName);
         return (
           <div
             key={tab.id}
@@ -264,7 +275,7 @@ function TabBar({
               type="button"
               role="tab"
               aria-selected={selected}
-              title={tab.kind === "object" ? tab.target.path.join(".") : tab.kind === "query" ? tab.title : `Compare ${tab.target.path.join(".")} with another schema`}
+              title={tabTitle(tab, connectionName)}
               onClick={() => onActivate(tab.id)}
               className={`flex items-center gap-1.5 py-1.5 pl-3 pr-1 text-xs ${selected ? "text-text" : "text-muted"}`}
             >
@@ -273,6 +284,10 @@ function TabBar({
               ) : tab.kind === "compare" ? (
                 <span aria-hidden className="text-[11px] text-accent">
                   ⇄
+                </span>
+              ) : tab.kind === "diagram" ? (
+                <span aria-hidden className="text-[10px] font-semibold text-accent">
+                  ER
                 </span>
               ) : (
                 <span aria-hidden className="font-mono text-[10px] text-accent">

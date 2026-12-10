@@ -42,6 +42,31 @@ export async function createFile(options: FilePickerOptions): Promise<CreatedFil
   }
 }
 
+/**
+ * Asks where to save a picture, suggesting `fileName` in the Documents
+ * folder, and writes `data` (SVG text or PNG bytes) there. The file type
+ * follows `fileName`'s extension. Null when the user cancels.
+ */
+export async function saveImage(fileName: string, data: string | Uint8Array): Promise<string | null> {
+  const png = fileName.toLowerCase().endsWith(".png");
+  const parent = BrowserWindow.getFocusedWindow();
+  const dialogOptions = {
+    title: png ? "Export as PNG" : "Export as SVG",
+    buttonLabel: "Export",
+    defaultPath: join(app.getPath("documents"), fileName),
+    filters: [png ? { name: "PNG images", extensions: ["png"] } : { name: "SVG images", extensions: ["svg"] }],
+    properties: ["createDirectory" as const, "showOverwriteConfirmation" as const],
+  };
+  const result = parent ? await dialog.showSaveDialog(parent, dialogOptions) : await dialog.showSaveDialog(dialogOptions);
+  if (result.canceled || !result.filePath) return null;
+  try {
+    await writeFile(result.filePath, data);
+  } catch (err) {
+    throw new TesseraError("permission-denied", `Couldn't save ${result.filePath}.`, { detail: (err as Error).message, cause: err });
+  }
+  return result.filePath;
+}
+
 /** Asks where to save an export, suggesting `fileName` in the Documents folder. Null when the user cancels. */
 export async function chooseExportDestination(fileName: string): Promise<string | null> {
   const parent = BrowserWindow.getFocusedWindow();

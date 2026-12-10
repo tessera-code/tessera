@@ -105,6 +105,33 @@ describe.skipIf(!available)("postgres adapter specifics", () => {
     ]);
   });
 
+  it("describes foreign keys, in column order, across schemas and to partitioned tables", async () => {
+    await adapter.runQuery(`
+      CREATE TABLE tessera_specific.parent (a int, b int, PRIMARY KEY (a, b));
+      CREATE TABLE tessera_specific.events (at date, id int, PRIMARY KEY (at, id)) PARTITION BY RANGE (at);
+      CREATE TABLE tessera_specific.events_2026 PARTITION OF tessera_specific.events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+      CREATE TABLE public.tessera_owner (id int PRIMARY KEY);
+      CREATE TABLE tessera_specific.child (
+        id int PRIMARY KEY, pb int, pa int, boss int, owner int, event_at date, event_id int,
+        CONSTRAINT fk_parent FOREIGN KEY (pb, pa) REFERENCES tessera_specific.parent (b, a),
+        CONSTRAINT fk_boss FOREIGN KEY (boss) REFERENCES tessera_specific.child (id),
+        CONSTRAINT fk_owner FOREIGN KEY (owner) REFERENCES public.tessera_owner (id),
+        CONSTRAINT fk_event FOREIGN KEY (event_at, event_id) REFERENCES tessera_specific.events (at, id)
+      );`);
+    try {
+      const s = (name: string) => table(name, "tessera_specific");
+      expect((await adapter.describe(s("child"))).foreignKeys).toEqual([
+        { name: "fk_boss", fields: ["boss"], references: s("child"), referencedFields: ["id"] },
+        { name: "fk_event", fields: ["event_at", "event_id"], references: s("events"), referencedFields: ["at", "id"] },
+        { name: "fk_owner", fields: ["owner"], references: table("tessera_owner"), referencedFields: ["id"] },
+        { name: "fk_parent", fields: ["pb", "pa"], references: s("parent"), referencedFields: ["b", "a"] },
+      ]);
+      expect((await adapter.describe(s("parent"))).foreignKeys).toEqual([]);
+    } finally {
+      await adapter.runQuery("DROP TABLE public.tessera_owner CASCADE");
+    }
+  });
+
   it("lists user schemas only, and views as views that can be read", async () => {
     await adapter.runQuery(`
       CREATE TABLE tessera_specific.base (id int PRIMARY KEY, v text);

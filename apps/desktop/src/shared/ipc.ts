@@ -65,6 +65,12 @@ export interface TesseraApi {
      * Null when they cancel.
      */
     create(options: FilePickerOptions): Promise<CreatedFile | null>;
+    /**
+     * Asks where to save a picture (an ER diagram), suggesting `fileName` in
+     * the Documents folder, and saves `data` there: SVG text, or PNG bytes.
+     * The path saved to, or null when the user cancels.
+     */
+    saveImage(fileName: string, data: string | Uint8Array): Promise<string | null>;
   };
   db: {
     /** Engines this build supports. */
@@ -430,6 +436,7 @@ export const IpcChannel = {
   connectionsDuplicate: "connections:duplicate",
   filesChoose: "files:choose",
   filesCreate: "files:create",
+  filesSaveImage: "files:save-image",
   dbEngines: "db:engines",
   dbTestConnection: "db:test-connection",
   dbOpen: "db:open",

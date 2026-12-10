@@ -2,6 +2,7 @@ import oracledb from "oracledb";
 import {
   analyzeSql,
   CancelledError,
+  groupForeignKeys,
   isTesseraError,
   ReadOnlyConnectionError,
   TesseraError,
@@ -240,6 +241,26 @@ export class OracleAdapter implements DatabaseAdapter {
         index.fields.push(col);
       }
       result.indexes = [...byName.values()];
+
+      const keys = await c.execute<[string, string, string, string, string]>(
+        `SELECT k.constraint_name, r.owner, r.table_name, kc.column_name, rc.column_name
+         FROM all_constraints k
+         JOIN all_constraints r ON r.owner = k.r_owner AND r.constraint_name = k.r_constraint_name
+         JOIN all_cons_columns kc ON kc.owner = k.owner AND kc.constraint_name = k.constraint_name
+         JOIN all_cons_columns rc ON rc.owner = r.owner AND rc.constraint_name = r.constraint_name AND rc.position = kc.position
+         WHERE k.owner = :o AND k.table_name = :t AND k.constraint_type = 'R'
+         ORDER BY k.constraint_name, kc.position`,
+        { o: schema, t: table },
+        { fetchTypeHandler },
+      );
+      result.foreignKeys = groupForeignKeys(
+        (keys.rows ?? []).map(([name, owner, refTable, field, referenced]) => ({
+          name,
+          field,
+          references: { path: [owner, refTable], kind: "table" },
+          referencedField: referenced,
+        })),
+      );
       return result;
     });
   }

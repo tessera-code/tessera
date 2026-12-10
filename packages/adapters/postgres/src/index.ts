@@ -2,6 +2,7 @@ import pg, { type FieldDef, type Pool, type PoolClient, type QueryResult } from 
 import Cursor from "pg-cursor";
 import {
   CancelledError,
+  groupForeignKeys,
   analyzeSql,
   isTesseraError,
   TesseraError,
@@ -179,12 +180,29 @@ export class PostgresAdapter implements DatabaseAdapter {
         [info.oid],
       );
       const indexes: IndexInfo[] = rows.map((r) => ({ name: r.name, fields: r.fields, unique: r.unique, primary: r.primary }));
+      // A key that refers to a partitioned table has a copy for each partition (conparentid set): only the key itself counts.
+      const keys = await q.query<{ name: string; schema: string; table: string; field: string; referenced: string }>(
+        `SELECT con.conname AS name, rn.nspname AS schema, rc.relname AS table, a.attname AS field, ra.attname AS referenced
+         FROM pg_constraint con
+         CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(attnum, refnum, position)
+         JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+         JOIN pg_attribute ra ON ra.attrelid = con.confrelid AND ra.attnum = k.refnum
+         JOIN pg_class rc ON rc.oid = con.confrelid
+         JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+         WHERE con.conrelid = $1 AND con.contype = 'f' AND con.conparentid = 0
+         ORDER BY con.conname, k.position`,
+        [info.oid],
+      );
+      const foreignKeys = groupForeignKeys(
+        keys.rows.map((r) => ({ name: r.name, field: r.field, references: { path: [database, r.schema, r.table], kind: "table" }, referencedField: r.referenced })),
+      );
       return {
         ref: target,
         fields: info.fields,
         keyFields: info.keyFields,
         ...(info.approximateCount === undefined ? {} : { approximateCount: info.approximateCount }),
         indexes,
+        ...(info.kind === "table" ? { foreignKeys } : {}),
       };
     });
   }

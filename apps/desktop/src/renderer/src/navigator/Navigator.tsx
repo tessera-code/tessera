@@ -3,7 +3,7 @@ import type { ObjectRef } from "@tessera/core";
 import { ChevronIcon, KindIcon, RefreshIcon } from "../components/icons";
 import { Button, Menu, Spinner, type MenuItem } from "../components/ui";
 import { nameOf, OPENABLE_KINDS, visibleRows, type Row } from "./tree-model";
-import { useObjectTree } from "./useObjectTree";
+import { plainRef, useObjectTree } from "./useObjectTree";
 
 export type ObjectTab = "data" | "structure";
 
@@ -18,6 +18,8 @@ export function Navigator({
   onOpen,
   onOpenQuery,
   onCompare,
+  onDiagram,
+  canDiagram,
   onCopy,
 }: {
   connectionId: string;
@@ -28,6 +30,12 @@ export function Navigator({
   onOpenQuery?: ((ref: ObjectRef) => void) | undefined;
   /** Opens schema compare with this schema as the target; absent for engines without it. */
   onCompare?: ((ref: ObjectRef) => void) | undefined;
+  /**
+   * Opens the ER diagram of a node that holds tables, as `canDiagram` says. When the
+   * tree's top level is tables itself (SQLite), it's offered for the whole connection.
+   */
+  onDiagram?: ((ref: ObjectRef) => void) | undefined;
+  canDiagram?: ((ref: ObjectRef) => boolean) | undefined;
   onCopy: (text: string, what: string) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -37,6 +45,7 @@ export function Navigator({
   const [menu, setMenu] = useState<{ row: Row; x: number; y: number } | null>(null);
   const treeRef = useRef<HTMLUListElement>(null);
   const selectedKey = selected ? JSON.stringify(selected.path) : null;
+  const topLevelTables = state.roots?.some((key) => state.nodes[key]?.ref.kind === "table") ?? false;
 
   // Keep the focused row valid as rows appear and disappear.
   const focusKey = focused && rows.some((r) => r.key === focused) ? focused : (rows[0]?.key ?? null);
@@ -109,6 +118,7 @@ export function Navigator({
       items.push({ label: "View structure", onSelect: () => onOpen(ref, "structure") });
       if (onOpenQuery) items.push({ label: "Open in query editor", onSelect: () => onOpenQuery(ref) });
     }
+    if (onDiagram && canDiagram?.(ref)) items.push({ label: "View ER diagram", onSelect: () => onDiagram(plainRef(ref)) });
     if (onCompare && ref.kind === "schema") items.push({ label: "Compare schema…", onSelect: () => onCompare(ref) });
     if (ref.hasChildren) {
       items.push(open ? { label: "Collapse", onSelect: () => collapse(key) } : { label: "Expand", onSelect: () => expand(key) });
@@ -139,6 +149,11 @@ export function Navigator({
           }}
           className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2.5 py-1 text-sm outline-none focus:border-accent"
         />
+        {onDiagram && topLevelTables && (
+          <Button variant="ghost" className="px-2 text-xs" title="View the ER diagram of all tables" onClick={() => onDiagram({ path: [], kind: "database" })}>
+            ER
+          </Button>
+        )}
         <Button variant="ghost" className="px-2" title="Refresh" aria-label="Refresh all" onClick={() => void refresh(null)}>
           <RefreshIcon />
         </Button>

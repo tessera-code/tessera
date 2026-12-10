@@ -2,6 +2,7 @@ import sql from "mssql";
 import {
   analyzeSql,
   CancelledError,
+  groupForeignKeys,
   isTesseraError,
   ReadOnlyConnectionError,
   splitTsqlBatches,
@@ -178,6 +179,24 @@ export class MssqlAdapter implements DatabaseAdapter {
         index.fields.push(row.column);
       }
       result.indexes = [...byName.values()];
+
+      const keys = state.pool.request();
+      keys.input("name", `${ident(database)}.${ident(schema)}.${ident(table)}`);
+      const db = ident(database);
+      const fk = await keys.query<{ name: string; schema: string; table: string; field: string; referenced: string }>(
+        `SELECT fk.name, rs.name AS [schema], rt.name AS [table], pc.name AS field, rc.name AS referenced
+         FROM ${db}.sys.foreign_keys fk
+         JOIN ${db}.sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+         JOIN ${db}.sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+         JOIN ${db}.sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
+         JOIN ${db}.sys.objects rt ON rt.object_id = fk.referenced_object_id
+         JOIN ${db}.sys.schemas rs ON rs.schema_id = rt.schema_id
+         WHERE fk.parent_object_id = OBJECT_ID(@name)
+         ORDER BY fk.name, fkc.constraint_column_id`,
+      );
+      result.foreignKeys = groupForeignKeys(
+        fk.recordset.map((r) => ({ name: r.name, field: r.field, references: { path: [database, r.schema, r.table], kind: "table" }, referencedField: r.referenced })),
+      );
       return result;
     });
   }

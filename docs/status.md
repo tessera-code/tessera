@@ -28,6 +28,10 @@ things stand and what's next.
 - **Schema compare (PostgreSQL):** compares two schemas, on one server or two, shows each
   table and view side by side, and writes the migration script to copy or open in the query
   editor.
+- **ER diagrams (every SQL engine):** right-click a schema (or a MySQL database; the ER
+  button for SQLite) and choose *View ER diagram*. Tables and their foreign keys are laid out
+  automatically. You can pick which tables to show, pan and zoom, highlight a table's links,
+  and export the picture as SVG or PNG. A table's Structure view lists its foreign keys too.
 - **Releases:**
   - release-please versioning.
   - Installers for macOS, Windows and Linux on GitHub Releases.
@@ -37,7 +41,8 @@ things stand and what's next.
 
 - **MVP (v0.1):** everything except #1, #18 and #19 below.
 - **Phase 2:** #21 SQL Server, #22 Oracle, #23 Redis, #24 SSH tunnels and #25 CSV export.
-- **Phase 3:** #30 Schema compare, for PostgreSQL (licence gating comes with #27).
+- **Phase 3:** #30 Schema compare, for PostgreSQL, and #32 ER diagrams (licence gating comes
+  with #27).
 
 ## Waiting on a decision or an account
 
@@ -56,7 +61,6 @@ things stand and what's next.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #31 Import and export wizards (it builds on the CSV export).
-  - #32 ER diagrams.
   - #34 AI query assistance.
 
 ## Known limits and follow-ups
@@ -71,3 +75,8 @@ things stand and what's next.
   and script generator. It compares tables (columns, constraints, indexes) and views.
   Sequences, functions, triggers, types, comments and permissions aren't compared, and a
   renamed object shows as one dropped and one created.
+- **ER diagrams:** each table is read with its own `describe` call, four at a time, so a
+  schema of hundreds of tables on a distant server takes a while; progress shows, and it can
+  be stopped part way. A big schema's links cross a lot. Clicking a table highlights its
+  links, and *Key columns only* shrinks the boxes. Foreign keys to other schemas are counted
+  but not drawn. The tables can't be dragged, and the layout isn't saved.

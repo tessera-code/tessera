@@ -6,6 +6,7 @@ import { Alert } from "../connections/ConnectionForm";
 import { toIpcError } from "../connections/useConnections";
 import { KindIcon, RefreshIcon } from "../components/icons";
 import { Button, Spinner } from "../components/ui";
+import { relativeName } from "../diagram/er-model";
 import { DataGrid } from "../grid/DataGrid";
 import type { ObjectTab } from "./Navigator";
 import { nameOf } from "./tree-model";
@@ -135,7 +136,7 @@ function Pending({ load }: { load: Load<unknown> }) {
 
 function Structure({ info }: { info: Load<ObjectInfo> }) {
   if (info.state !== "ok") return <Pending load={info} />;
-  const { fields, indexes } = info.value;
+  const { ref, fields, indexes, foreignKeys } = info.value;
   return (
     <div className="space-y-6 p-4">
       <section aria-labelledby="columns-heading">
@@ -185,6 +186,37 @@ function Structure({ info }: { info: Load<ObjectInfo> }) {
                     <td className="py-1.5 pr-4 font-mono text-xs">{ix.name}</td>
                     <td className="py-1.5 pr-4 font-mono text-xs text-muted">{ix.fields.join(", ")}</td>
                     <td className="py-1.5 text-xs">{ix.primary ? "primary" : ix.unique ? "unique" : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {foreignKeys && (
+        <section aria-labelledby="foreign-keys-heading">
+          <h4 id="foreign-keys-heading" className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+            Foreign keys ({foreignKeys.length})
+          </h4>
+          {foreignKeys.length === 0 ? (
+            <p className="text-sm text-muted">No foreign keys.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  <th className="py-1 pr-4 font-medium">Name</th>
+                  <th className="py-1 pr-4 font-medium">Columns</th>
+                  <th className="py-1 font-medium">References</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {foreignKeys.map((fk) => (
+                  <tr key={fk.name}>
+                    <td className="py-1.5 pr-4 font-mono text-xs">{fk.name}</td>
+                    <td className="py-1.5 pr-4 font-mono text-xs text-muted">{fk.fields.join(", ")}</td>
+                    <td className="py-1.5 font-mono text-xs">
+                      {relativeName(ref, fk.references)} ({fk.referencedFields.join(", ")})
+                    </td>
                   </tr>
                 ))}
               </tbody>

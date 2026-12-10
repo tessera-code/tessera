@@ -23,6 +23,7 @@ const api: TesseraBridge = {
   files: {
     choose: (options) => ipcRenderer.invoke(IpcChannel.filesChoose, options),
     create: (options) => ipcRenderer.invoke(IpcChannel.filesCreate, options),
+    saveImage: (fileName, data) => ipcRenderer.invoke(IpcChannel.filesSaveImage, fileName, data),
   },
   db: {
     engines: () => ipcRenderer.invoke(IpcChannel.dbEngines),

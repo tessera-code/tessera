@@ -27,6 +27,19 @@ export interface ObjectInfo {
   approximateCount?: number;
   /** Indexes, for engines that have them. */
   indexes?: IndexInfo[];
+  /** Foreign keys of a table, for engines that have them. */
+  foreignKeys?: ForeignKeyInfo[];
+}
+
+/** A foreign key: `fields` of this table hold values of `referencedFields` in `references`. */
+export interface ForeignKeyInfo {
+  /** The constraint's name; engines that don't name them get one made up. */
+  name: string;
+  fields: string[];
+  /** The table referred to, as the navigator names it. It may be the same table. */
+  references: ObjectRef;
+  /** Columns of the referred table, one for each of `fields`. */
+  referencedFields: string[];
 }
 
 export interface IndexInfo {

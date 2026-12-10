@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ObjectRef } from "@tessera/core";
-import { closeTab, cycle, noTabs, openCompareTab, openQueryTab, openTab, tabId, type Tab } from "./tabs";
+import { closeTab, cycle, noTabs, openCompareTab, openDiagramTab, openQueryTab, openTab, tabId, tabLabel, tabTitle, type Tab } from "./tabs";
 
 const t = (name: string): ObjectRef => ({ path: ["db", "public", name], kind: "table" });
-const ids = (s: { tabs: Tab[] }) => s.tabs.map((x) => (x.kind === "object" ? x.target.path[2] : x.kind === "query" ? x.title : `compare ${x.target.path.join(".")}`));
+const ids = (s: { tabs: Tab[] }) => s.tabs.map((x) => (x.kind === "object" ? x.target.path[2] : x.kind === "query" ? x.title : `${x.kind} ${x.target.path.join(".")}`));
 
 describe("tabs", () => {
   it("opens new tabs beside the active one and reuses open ones", () => {
@@ -63,5 +63,21 @@ describe("compare tabs", () => {
     s = openCompareTab({ ...s, active: tabId(t("b")) }, schema);
     expect(s.tabs).toHaveLength(3);
     expect(s.active).toBe('compare:["db","public"]');
+  });
+
+  it("opens one diagram per schema, and names tabs of every kind", () => {
+    const schema: ObjectRef = { path: ["db", "public"], kind: "schema" };
+    let s = openDiagramTab(openTab(noTabs, t("a"), "data"), schema);
+    s = openDiagramTab(openTab(s, t("b"), "data"), schema);
+    expect(ids(s)).toEqual(["a", "diagram db.public", "b"]);
+    expect(s.active).toBe('diagram:["db","public"]');
+
+    const root: ObjectRef = { path: [], kind: "database" };
+    const tab = (x: Tab) => [tabLabel(x, "Notes"), tabTitle(x, "Notes")];
+    expect(tab(openDiagramTab(noTabs, schema).tabs[0]!)).toEqual(["Diagram public", "ER diagram of db.public"]);
+    expect(tab(openDiagramTab(noTabs, root).tabs[0]!)).toEqual(["Diagram Notes", "ER diagram of Notes"]);
+    expect(tab(openCompareTab(noTabs, schema).tabs[0]!)).toEqual(["Compare public", "Compare db.public with another schema"]);
+    expect(tab(openTab(noTabs, t("a"), "data").tabs[0]!)).toEqual(["a", "db.public.a"]);
+    expect(tab(openQueryTab(noTabs).tabs[0]!)).toEqual(["Query 1", "Query 1"]);
   });
 });
