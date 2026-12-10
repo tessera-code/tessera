@@ -29,6 +29,8 @@ describe("query helpers", () => {
     expect(selectStatement({ path: ["shop", "Orders"], kind: "table" }, "cassandra", cql)).toBe('SELECT *\nFROM shop."Orders"\nLIMIT 100;\n');
     expect(editorLanguage("cassandra", cql)).toBe("sql");
     expect(sqlDialect("cassandra")).toEqual({ dollarQuotes: true });
+    const partiql = { ...memCaps, model: "document" as const, queryLanguage: "partiql" as const, schemas: false };
+    expect(selectStatement({ path: ["Orders"], kind: "table" }, "dynamodb", partiql)).toBe('SELECT *\nFROM "Orders";\n');
   });
 
   it("finds the tables a statement uses, by name and alias", () => {

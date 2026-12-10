@@ -10,7 +10,9 @@
     "test:integration": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1188.0",
     "@tessera/adapter-cassandra": "workspace:*",
+    "@tessera/adapter-dynamodb": "workspace:*",
     "@tessera/adapter-memory": "workspace:*",
     "@tessera/adapter-mongodb": "workspace:*",
     "@tessera/adapter-mssql": "workspace:*",

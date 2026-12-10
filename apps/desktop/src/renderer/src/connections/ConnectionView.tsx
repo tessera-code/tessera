@@ -172,7 +172,7 @@ function Workspace({
         selected={active?.kind === "object" ? active.target : null}
         onOpen={(target, view) => setState((s) => openTab(s, target, view))}
         onOpenQuery={
-          ["sql", "cql", "mongo", "redis"].includes(engine?.capabilities.queryLanguage ?? "sql") ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
+          ["sql", "cql", "partiql", "mongo", "redis"].includes(engine?.capabilities.queryLanguage ?? "sql") ? (target) => newQuery(selectStatement(target, engine?.engine, engine?.capabilities)) : undefined
         }
         onCopy={copy}
         onCompare={engine?.capabilities.schemaCompare ? (target) => setState((s) => openCompareTab(s, target)) : undefined}

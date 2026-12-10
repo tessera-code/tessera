@@ -59,11 +59,13 @@ complete example that needs no container. If the engine's key field has its own 
 
 To run against a server you already have instead of a container, set
 `TESSERA_TEST_POSTGRES_URL`, `TESSERA_TEST_MYSQL_URL`, `TESSERA_TEST_MARIADB_URL`,
-`TESSERA_TEST_MONGODB_URL`, `TESSERA_TEST_MSSQL_URL`, `TESSERA_TEST_ORACLE_URL`, `TESSERA_TEST_REDIS_URL`
-or `TESSERA_TEST_CASSANDRA_URL` (see `src/servers/`). The tests create and drop their own tables (on Redis, only keys starting with `tessera_`, in databases 0 and 1; the contract's
+`TESSERA_TEST_MONGODB_URL`, `TESSERA_TEST_MSSQL_URL`, `TESSERA_TEST_ORACLE_URL`, `TESSERA_TEST_REDIS_URL`,
+`TESSERA_TEST_CASSANDRA_URL` or `TESSERA_TEST_DYNAMODB_URL` (see `src/servers/`). The tests create and drop their own tables (on Redis, only keys starting with `tessera_`, in databases 0 and 1; the contract's
 `FT.SEARCH` needs Redis 8 or the query engine module). On Cassandra they use the keyspace
 `tessera`, and the contract's slow query is a user-defined function, so the server needs
-`user_defined_functions_enabled: true`; the container turns it on.
+`user_defined_functions_enabled: true`; the container turns it on. DynamoDB runs on DynamoDB
+Local, whose contract table is filled with the AWS SDK; its slow query reads a table of
+large items (about 60 MB) that no filter matches.
 
 [`adapters/ssh-tunnel.test.ts`](adapters/ssh-tunnel.test.ts) always uses containers: Postgres on a
 Docker network with no published port, and an OpenSSH bastion
