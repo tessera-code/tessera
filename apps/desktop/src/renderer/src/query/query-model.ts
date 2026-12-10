@@ -23,6 +23,8 @@ export function sqlDialect(engine: EngineId | undefined): SqlDialect {
   if (engine === "sqlite") return { sqlite: true };
   if (engine === "mssql") return { tsql: true };
   if (engine === "oracle") return { oracle: true };
+  // CQL: $ quotes function bodies.
+  if (engine === "cassandra") return { dollarQuotes: true };
   return {};
 }
 
@@ -48,7 +50,7 @@ export function qualifiedName(ref: ObjectRef, engine?: EngineId, capabilities?: 
   return shown.map((p) => sqlName(p, engine)).join(".");
 }
 
-/** The starting query for "Open in query editor" (SQL, a Mongo shell find or a Redis SCAN), or "" for other engines. */
+/** The starting query for "Open in query editor" (SQL or CQL, a Mongo shell find or a Redis SCAN), or "" for other engines. */
 export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
   if (capabilities?.queryLanguage === "mongo") {
     const [database = "", collection = ""] = ref.path;
@@ -61,7 +63,7 @@ export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?
     const glob = /^[\w:.\-*]+$/.test(pattern) ? pattern : JSON.stringify(pattern);
     return `SELECT ${db.replace(/^db/, "")}\nSCAN 0 MATCH ${glob} COUNT 1000\n`;
   }
-  if (capabilities && capabilities.queryLanguage !== "sql") return "";
+  if (capabilities && capabilities.queryLanguage !== "sql" && capabilities.queryLanguage !== "cql") return "";
   // SQL Server: TOP instead of LIMIT, and the full name, since one connection reaches every database.
   if (engine === "mssql") return `SELECT TOP 100 *\nFROM ${ref.path.map((p) => sqlName(p, engine)).join(".")};\n`;
   if (engine === "oracle") return `SELECT *\nFROM ${qualifiedName(ref, engine, capabilities)}\nFETCH FIRST 100 ROWS ONLY;\n`;
