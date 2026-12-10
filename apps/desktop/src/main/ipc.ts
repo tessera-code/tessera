@@ -11,6 +11,9 @@ import {
   connectionIdSchema,
   connectionTestInputSchema,
   exportRequestSchema,
+  importFileIdSchema,
+  importFileOptionsSchema,
+  importRequestSchema,
   dataRecordSchema,
   exportedPathSchema,
   filePickerOptionsSchema,
@@ -31,6 +34,7 @@ import {
   schemaLocationSchema,
 } from "./ipc-schemas";
 import type { ExportService } from "./export/export-service";
+import type { ImportService } from "./import/import-service";
 import type { SessionManager } from "./sessions/session-manager";
 import type { KnownHosts } from "./storage/known-hosts";
 import type { UpdateService } from "./updater";
@@ -57,9 +61,10 @@ export interface IpcDependencies {
   updates: UpdateService;
   knownHosts: KnownHosts;
   exports: ExportService;
+  imports: ImportService;
 }
 
-export function registerIpc({ connections, sessions, registry, updates, knownHosts, exports }: IpcDependencies): void {
+export function registerIpc({ connections, sessions, registry, updates, knownHosts, exports, imports }: IpcDependencies): void {
   const id = connectionIdSchema;
   const unchecked = z.unknown();
 
@@ -161,10 +166,16 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
   handle(IpcChannel.dbCancel, [requestIdSchema], (requestId) => sessions.cancel(requestId));
   handle(IpcChannel.dbCompareSchemas, [schemaLocationSchema, schemaLocationSchema], (source, target) => sessions.compareSchemas(source, target));
 
-  // CSV export (see ExportService).
+  // Exports (see ExportService).
   handle(IpcChannel.exportsStart, [exportRequestSchema], (request) => exports.start(request));
   handle(IpcChannel.exportsCancel, [requestIdSchema], (requestId) => exports.cancel(requestId));
   handle(IpcChannel.exportsReveal, [exportedPathSchema], (path) => exports.reveal(path));
+
+  // Imports (see ImportService).
+  handle(IpcChannel.importsChoose, [], () => imports.choose());
+  handle(IpcChannel.importsPreview, [importFileIdSchema, importFileOptionsSchema], (fileId, options) => imports.preview(fileId, options));
+  handle(IpcChannel.importsStart, [importRequestSchema], (request) => imports.start(request));
+  handle(IpcChannel.importsCancel, [requestIdSchema], (requestId) => imports.cancel(requestId));
 
   // SSH: trusting a host key the user checked (see KnownHosts).
   handle(IpcChannel.sshTrustHostKey, [hostKeyInfoSchema], (key) => knownHosts.trust(key));

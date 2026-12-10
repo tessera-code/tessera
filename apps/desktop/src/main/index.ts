@@ -3,7 +3,8 @@ import { app, BrowserWindow, dialog, shell } from "electron";
 import { createRegistry } from "./adapters/registry";
 import { ConnectionService } from "./connections/connection-service";
 import { ExportService } from "./export/export-service";
-import { chooseExportDestination } from "./files";
+import { chooseExportDestination, chooseImportFile } from "./files";
+import { ImportService } from "./import/import-service";
 import { registerIpc } from "./ipc";
 import { SessionManager } from "./sessions/session-manager";
 import { sshTunnels } from "./sessions/tunnels";
@@ -143,7 +144,14 @@ void app.whenReady().then(async () => {
     },
     showInFolder: (path) => shell.showItemInFolder(path),
   });
-  registerIpc({ connections, sessions, registry, updates, knownHosts, exports });
+  const imports = new ImportService({
+    sessions,
+    chooseFile: chooseImportFile,
+    progress: (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannel.eventImportProgress, progress);
+    },
+  });
+  registerIpc({ connections, sessions, registry, updates, knownHosts, exports, imports });
   closeSessionsOnQuit(sessions);
   installMenu(() => {
     void updates.check();

@@ -1,6 +1,6 @@
 import mssqlAdapter from "@tessera/adapter-mssql";
 import { defineAdapterContract } from "../src/contract.js";
-import { CONTRACT_ROWS, CONTRACT_TABLE } from "../src/dataset.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE, IMPORT_TABLE } from "../src/dataset.js";
 import { mssqlAvailable, startMssql } from "../src/servers/mssql.js";
 
 const available = await mssqlAvailable();
@@ -26,6 +26,7 @@ defineAdapterContract(
            INSERT INTO ${table} (id, name, score) VALUES ${values};`,
         );
       },
+      dropImportTable: `DROP TABLE IF EXISTS dbo.${IMPORT_TABLE}`,
       queries: {
         selectAll: `SELECT * FROM ${table}`,
         invalid: "SELEKT 1 FROM",

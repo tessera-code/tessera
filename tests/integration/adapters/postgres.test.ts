@@ -1,6 +1,6 @@
 import postgres from "@tessera/adapter-postgres";
 import { defineAdapterContract } from "../src/contract.js";
-import { CONTRACT_ROWS, CONTRACT_TABLE } from "../src/dataset.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE, IMPORT_TABLE } from "../src/dataset.js";
 import { postgresAvailable, startPostgres } from "../src/servers/postgres.js";
 
 const available = await postgresAvailable();
@@ -24,6 +24,7 @@ defineAdapterContract(
            INSERT INTO public.${CONTRACT_TABLE} (id, name, score) VALUES ${values};`,
         );
       },
+      dropImportTable: `DROP TABLE IF EXISTS public.${IMPORT_TABLE}`,
       queries: {
         selectAll: `SELECT * FROM public.${CONTRACT_TABLE}`,
         invalid: "SELEKT 1",

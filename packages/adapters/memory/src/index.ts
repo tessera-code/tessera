@@ -1,4 +1,5 @@
 import {
+  createTableStatement,
   CancelledError,
   isErrorCode,
   TesseraError,
@@ -11,6 +12,8 @@ import {
   type FieldInfo,
   type Filter,
   type Namespace,
+  newTablePath,
+  type NewColumn,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -36,6 +39,7 @@ const capabilities: AdapterCapabilities = {
   // Lets the document editor be tried without a MongoDB server.
   documentEditing: true,
   streaming: true,
+  tableCreation: { types: { text: "text", integer: "integer", number: "real", boolean: "boolean", date: "date", datetime: "timestamp" } },
 };
 
 const SELECT_ALL = /^select\s+\*\s+from\s+(?:(\w+)\.)?(\w+)$/i;
@@ -88,6 +92,17 @@ export class MemoryAdapter implements DatabaseAdapter {
     const tables = dbs.get(parent.path[0]!);
     if (!tables) throw notFound(parent);
     return [...tables.keys()].map((name) => ({ path: [parent.path[0]!, name], kind: "table", hasChildren: false }));
+  }
+
+  async createTable(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    const [database] = newTablePath(parent, 1, name, "a database") as [string, string];
+    createTableStatement(name, columns, (n) => n);
+    const tables = this.db().get(database);
+    if (!tables) throw notFound(parent);
+    if (tables.has(name)) throw new TesseraError("constraint-violation", `"${name}" already exists.`);
+    const fields = columns.map((c) => ({ name: c.name, type: c.type.trim(), nullable: true, isPrimaryKey: false }));
+    tables.set(name, { fields, keyFields: [], rows: [] });
+    return { path: [database, name], kind: "table" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {

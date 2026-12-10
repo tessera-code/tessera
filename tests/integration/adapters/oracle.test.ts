@@ -1,6 +1,6 @@
 import oracleAdapter from "@tessera/adapter-oracle";
 import { defineAdapterContract } from "../src/contract.js";
-import { CONTRACT_ROWS, CONTRACT_TABLE } from "../src/dataset.js";
+import { CONTRACT_ROWS, CONTRACT_TABLE, IMPORT_TABLE } from "../src/dataset.js";
 import { oracleAvailable, startOracle } from "../src/servers/oracle.js";
 
 const available = await oracleAvailable();
@@ -26,6 +26,7 @@ defineAdapterContract(
            INSERT INTO ${table} ("id", "name", "score") ${rows};`,
         );
       },
+      dropImportTable: `BEGIN EXECUTE IMMEDIATE 'DROP TABLE "${IMPORT_TABLE}" PURGE'; EXCEPTION WHEN OTHERS THEN IF SQLCODE <> -942 THEN RAISE; END IF; END;`,
       queries: {
         selectAll: `SELECT * FROM ${table}`,
         invalid: "SELEKT 1 FROM dual",

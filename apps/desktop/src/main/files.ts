@@ -83,3 +83,16 @@ export async function chooseExportDestination(fileName: string): Promise<string 
   const result = parent ? await dialog.showSaveDialog(parent, dialogOptions) : await dialog.showSaveDialog(dialogOptions);
   return result.canceled || !result.filePath ? null : result.filePath;
 }
+
+/** Asks for a file to import: CSV, Excel or JSON. Null when the user cancels. */
+export async function chooseImportFile(): Promise<string | null> {
+  return chooseFile({
+    title: "Import data",
+    filters: [
+      { name: "Data files", extensions: ["csv", "tsv", "txt", "xlsx", "xlsm", "json", "jsonl", "ndjson"] },
+      { name: "CSV files", extensions: ["csv", "tsv", "txt"] },
+      { name: "Excel workbooks", extensions: ["xlsx", "xlsm"] },
+      { name: "JSON files", extensions: ["json", "jsonl", "ndjson"] },
+    ],
+  });
+}

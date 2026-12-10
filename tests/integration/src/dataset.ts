@@ -31,3 +31,6 @@ export const CONTRACT_ROWS: readonly ContractRow[] = Array.from({ length: 120 },
 
 /** A row that is not in CONTRACT_ROWS, for insert tests. */
 export const NEW_ROW: ContractRow = { id: 1000, name: "name-new", score: 42.5 };
+
+/** The table the table-creation (import) tests make. */
+export const IMPORT_TABLE = "tessera_import";

@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  createTableStatement,
   analyzeSql,
   groupForeignKeys,
   isTesseraError,
@@ -17,6 +18,8 @@ import {
   type FieldInfo,
   type IndexInfo,
   type Namespace,
+  newTablePath,
+  type NewColumn,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -55,6 +58,7 @@ const capabilities: AdapterCapabilities = {
   transactions: true,
   schemas: false,
   streaming: true,
+  tableCreation: { types: { text: "TEXT", integer: "INTEGER", number: "REAL", boolean: "INTEGER", date: "TEXT", datetime: "TEXT" } },
 };
 
 interface TableInfo {
@@ -134,6 +138,13 @@ export class SqliteAdapter implements DatabaseAdapter {
             AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name`,
     });
     return rows.map(([name, type]) => ({ path: [String(name)], kind: type === "view" ? ("view" as const) : ("table" as const), hasChildren: false }));
+  }
+
+  async createTable(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    const state = this.connected();
+    newTablePath(parent, 0, name, "the database");
+    await this.query(state, "write", { sql: createTableStatement(ident(name), columns, ident), params: [] });
+    return { path: [name], kind: "table" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {

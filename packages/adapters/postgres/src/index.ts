@@ -1,6 +1,7 @@
 import pg, { type FieldDef, type Pool, type PoolClient, type QueryResult } from "pg";
 import Cursor from "pg-cursor";
 import {
+  createTableStatement,
   CancelledError,
   groupForeignKeys,
   analyzeSql,
@@ -19,6 +20,8 @@ import {
   type IndexInfo,
   type MigrationScript,
   type Namespace,
+  newTablePath,
+  type NewColumn,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -60,6 +63,7 @@ const capabilities: AdapterCapabilities = {
   schemas: true,
   streaming: true,
   schemaCompare: true,
+  tableCreation: { types: { text: "text", integer: "bigint", number: "double precision", boolean: "boolean", date: "date", datetime: "timestamp" } },
 };
 
 type Queryable = Pool | PoolClient | pg.Client;
@@ -165,6 +169,14 @@ export class PostgresAdapter implements DatabaseAdapter {
       });
     }
     return [];
+  }
+
+  async createTable(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    const state = this.connected();
+    const [database, schema] = newTablePath(parent, 2, name, "a schema") as [string, string, string];
+    const statement = createTableStatement(qualified(schema, name), columns, ident);
+    await this.run(state, "write", database, (q) => q.query(statement));
+    return { path: [database, schema, name], kind: "table" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {

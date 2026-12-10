@@ -1,6 +1,7 @@
 import type { Connection as CoreConnection } from "mysql2";
 import mysql, { type Connection, type FieldPacket, type Pool, type PoolConnection, type ResultSetHeader } from "mysql2/promise";
 import {
+  createTableStatement,
   analyzeSql,
   CancelledError,
   groupForeignKeys,
@@ -19,6 +20,8 @@ import {
   type ForeignKeyInfo,
   type IndexInfo,
   type Namespace,
+  newTablePath,
+  type NewColumn,
   type ObjectInfo,
   type ObjectRef,
   type OperationOptions,
@@ -64,6 +67,7 @@ const capabilities: AdapterCapabilities = {
   transactions: true,
   schemas: false,
   streaming: true,
+  tableCreation: { types: { text: "text", integer: "bigint", number: "double", boolean: "boolean", date: "date", datetime: "datetime" } },
 };
 
 type Queryable = Pool | PoolConnection | Connection;
@@ -145,6 +149,14 @@ export class MysqlAdapter implements DatabaseAdapter {
         hasChildren: false,
       }));
     });
+  }
+
+  async createTable(parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    const state = this.connected();
+    const [database] = newTablePath(parent, 1, name, "a database") as [string, string];
+    const statement = createTableStatement(qualified(database, name), columns, ident);
+    await this.run(state, "write", (q) => q.query(statement));
+    return { path: [database, name], kind: "table" };
   }
 
   async describe(target: ObjectRef): Promise<ObjectInfo> {
