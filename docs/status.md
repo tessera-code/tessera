@@ -1,13 +1,13 @@
 # Project status
 
-Updated 10 December 2026, with the import wizard (#31). The issue-by-issue plan is the
+Updated 10 December 2026, with the Cassandra adapter (#35). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
 ## What works
 
 - **Engines:**
-  - PostgreSQL, MySQL and MariaDB, SQLite, MongoDB, SQL Server, Oracle and Redis.
+  - PostgreSQL, MySQL and MariaDB, SQLite, MongoDB, SQL Server, Oracle, Redis and Cassandra.
   - Development builds also have a fake in-memory engine.
 - **Connections:**
   - A form generated from each adapter, with connection testing.
@@ -49,8 +49,8 @@ things stand and what's next.
 
 - **MVP (v0.1):** everything except #1, #18 and #19 below.
 - **Phase 2:** #21 SQL Server, #22 Oracle, #23 Redis, #24 SSH tunnels and #25 CSV export.
-- **Phase 3:** #30 Schema compare, for PostgreSQL, #31 Import and export wizards, and #32 ER
-  diagrams (licence gating comes with #27).
+- **Phase 3:** #30 Schema compare, for PostgreSQL, #31 Import and export wizards, #32 ER
+  diagrams (licence gating comes with #27), and #35 Cassandra.
 
 ## Waiting on a decision or an account
 
@@ -64,7 +64,7 @@ things stand and what's next.
 ## Next up (Phase 3)
 
 - **Can start now:**
-  - Adapters: #35 Cassandra and #36 DynamoDB.
+  - Adapters: #36 DynamoDB.
   - The website: #37.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
@@ -72,6 +72,19 @@ things stand and what's next.
 
 ## Known limits and follow-ups
 
+- **Cassandra:**
+  - Without a filter or sort, a table is read in Cassandra's own pages, in token order.
+    Filters and sorts run in Tessera over at most 10,000 rows. On a bigger table, filter on
+    the whole partition key with "equals" to read one partition, or use the query editor.
+  - No transactions, so grid edits are applied one at a time. Inserts use IF NOT EXISTS,
+    and updates and deletes use IF EXISTS.
+  - A cancelled query stops in Tessera, but Cassandra can't stop it on the server.
+  - "Run statement at cursor" runs one statement of a BEGIN BATCH … APPLY BATCH block. Select
+    the whole batch, or run all, to run it as a batch.
+  - Tables can't be created by an import: Cassandra needs a primary key, which an import
+    doesn't choose. Importing into an existing table works.
+  - The Structure view's "Nullable" for a regular column says whether sampled rows have
+    empty values: Cassandra has no NOT NULL.
 - **Redis export:** Redis has no streaming read, so tables are exported page by page.
 - **"All rows" export of a query result:** it runs the statement again on a connection of its
   own. So it doesn't see uncommitted changes, or temporary tables, from the query editor's

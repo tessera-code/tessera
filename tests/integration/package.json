@@ -10,6 +10,7 @@
     "test:integration": "vitest run"
   },
   "dependencies": {
+    "@tessera/adapter-cassandra": "workspace:*",
     "@tessera/adapter-memory": "workspace:*",
     "@tessera/adapter-mongodb": "workspace:*",
     "@tessera/adapter-mssql": "workspace:*",

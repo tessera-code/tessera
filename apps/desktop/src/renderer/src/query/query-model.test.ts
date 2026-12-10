@@ -25,6 +25,10 @@ describe("query helpers", () => {
     expect(qualifiedName({ path: ["demo", "customers"], kind: "table" }, "memory", memCaps)).toBe("demo.customers");
     expect(selectStatement({ path: ["db2", "user:*"], kind: "keyPattern" }, "redis", { ...pgCaps, queryLanguage: "redis" })).toBe("SELECT 2\nSCAN 0 MATCH user:* COUNT 1000\n");
     expect(selectStatement({ path: ["db0", "my key:*"], kind: "keyPattern" }, "redis", { ...pgCaps, queryLanguage: "redis" })).toBe('SELECT 0\nSCAN 0 MATCH "my key:*" COUNT 1000\n');
+    const cql = { ...memCaps, model: "wide-column" as const, queryLanguage: "cql" as const, schemas: false };
+    expect(selectStatement({ path: ["shop", "Orders"], kind: "table" }, "cassandra", cql)).toBe('SELECT *\nFROM shop."Orders"\nLIMIT 100;\n');
+    expect(editorLanguage("cassandra", cql)).toBe("sql");
+    expect(sqlDialect("cassandra")).toEqual({ dollarQuotes: true });
   });
 
   it("finds the tables a statement uses, by name and alias", () => {

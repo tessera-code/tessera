@@ -41,7 +41,7 @@ export function QueryPanel({
   const [showHistory, setShowHistory] = useState(false);
   const [editorHeight, setEditorHeight] = useState(240);
   const language = editorLanguage(engine?.engine, engine?.capabilities);
-  const isSql = (engine?.capabilities.queryLanguage ?? "sql") === "sql";
+  const isSql = ["sql", "cql"].includes(engine?.capabilities.queryLanguage ?? "sql");
 
   // Elapsed time while a query runs.
   const [now, setNow] = useState(Date.now());
@@ -67,7 +67,7 @@ export function QueryPanel({
     const selected = e.getSelection();
     if (selected.trim()) return { text: selected };
     const language = engine?.capabilities.queryLanguage ?? "sql";
-    if (language !== "sql" && language !== "mongo" && language !== "redis") return all.trim() ? { text: all } : null;
+    if (language !== "sql" && language !== "cql" && language !== "mongo" && language !== "redis") return all.trim() ? { text: all } : null;
     const offset = e.getCursorOffset();
     const statement =
       language === "mongo" ? mongoStatementAt(all, offset) : language === "redis" ? redisStatementAt(all, offset) : statementAt(all, offset, sqlDialect(engine?.engine));
