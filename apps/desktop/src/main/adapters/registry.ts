@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { TesseraError, type AdapterFactory, type EngineId } from "@tessera/core";
 import cassandraAdapter from "@tessera/adapter-cassandra";
+import dynamoAdapter from "@tessera/adapter-dynamodb";
 import memoryAdapter from "@tessera/adapter-memory";
 import mongoAdapter from "@tessera/adapter-mongodb";
 import mssqlAdapter from "@tessera/adapter-mssql";
@@ -53,7 +54,8 @@ export function createRegistry({ dev }: { dev: boolean }): AdapterRegistry {
     .register(mssqlAdapter)
     .register(oracleAdapter)
     .register(redisAdapter)
-    .register(cassandraAdapter);
+    .register(cassandraAdapter)
+    .register(dynamoAdapter);
   if (dev) registry.register(memoryAdapter);
   return registry;
 }

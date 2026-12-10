@@ -50,7 +50,7 @@ export function qualifiedName(ref: ObjectRef, engine?: EngineId, capabilities?: 
   return shown.map((p) => sqlName(p, engine)).join(".");
 }
 
-/** The starting query for "Open in query editor" (SQL or CQL, a Mongo shell find or a Redis SCAN), or "" for other engines. */
+/** The starting query for "Open in query editor" (SQL, CQL or PartiQL, a Mongo shell find or a Redis SCAN), or "" for other engines. */
 export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?: AdapterCapabilities): string {
   if (capabilities?.queryLanguage === "mongo") {
     const [database = "", collection = ""] = ref.path;
@@ -63,6 +63,8 @@ export function selectStatement(ref: ObjectRef, engine?: EngineId, capabilities?
     const glob = /^[\w:.\-*]+$/.test(pattern) ? pattern : JSON.stringify(pattern);
     return `SELECT ${db.replace(/^db/, "")}\nSCAN 0 MATCH ${glob} COUNT 1000\n`;
   }
+  // PartiQL (DynamoDB) has no LIMIT; the adapter keeps at most 10,000 items of a result.
+  if (capabilities?.queryLanguage === "partiql") return `SELECT *\nFROM "${ref.path.at(-1)!.replaceAll('"', '""')}";\n`;
   if (capabilities && capabilities.queryLanguage !== "sql" && capabilities.queryLanguage !== "cql") return "";
   // SQL Server: TOP instead of LIMIT, and the full name, since one connection reaches every database.
   if (engine === "mssql") return `SELECT TOP 100 *\nFROM ${ref.path.map((p) => sqlName(p, engine)).join(".")};\n`;

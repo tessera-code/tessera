@@ -30,10 +30,12 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1185.0",
     "@dagrejs/dagre": "^3.1.4",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.32",
     "@tessera/adapter-cassandra": "workspace:*",
+    "@tessera/adapter-dynamodb": "workspace:*",
     "@tessera/adapter-memory": "workspace:*",
     "@tessera/adapter-mongodb": "workspace:*",
     "@tessera/adapter-mssql": "workspace:*",
