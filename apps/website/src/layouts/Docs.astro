@@ -1,0 +1,31 @@
+---
+// The layout for the Markdown pages in src/pages/docs/.
+import Base from "./Base.astro";
+
+interface Props {
+  frontmatter: { title: string; description?: string };
+}
+
+const { frontmatter } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, "");
+const pages = [
+  { href: "/docs", label: "Overview" },
+  { href: "/docs/getting-started", label: "Getting started" },
+  { href: "/docs/connecting", label: "Connecting to each engine" },
+  { href: "/docs/faq", label: "FAQ" },
+];
+---
+
+<Base title={frontmatter.title} description={frontmatter.description}>
+  <div class="docs">
+    <aside>
+      <nav aria-label="Docs">
+        {pages.map((p) => <a href={p.href} aria-current={path === p.href ? "page" : undefined}>{p.label}</a>)}
+      </nav>
+    </aside>
+    <article>
+      <h1>{frontmatter.title}</h1>
+      <slot />
+    </article>
+  </div>
+</Base>

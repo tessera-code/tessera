@@ -1,0 +1,98 @@
+---
+// The buttons start out linking to the GitHub releases page. In the browser, a script asks the
+// GitHub API for the latest release and points each button straight at that release's installer,
+// so the page never needs rebuilding when a new version comes out.
+import Base from "../layouts/Base.astro";
+import { RELEASES_PAGE } from "../lib/release";
+
+const platforms = [
+  { id: "windows", name: "Windows", note: "Windows 10 and 11, x64 and Arm.", downloads: [{ id: "windows", label: "Download for Windows" }] },
+  { id: "mac", name: "macOS", note: "Apple silicon and Intel.", downloads: [{ id: "mac", label: "Download for macOS" }] },
+  {
+    id: "linux",
+    name: "Linux",
+    note: "x64. The AppImage runs on most distributions; the .deb is for Debian and Ubuntu.",
+    downloads: [
+      { id: "appimage", label: "AppImage" },
+      { id: "deb", label: ".deb package" },
+    ],
+  },
+];
+---
+
+<Base title="Download" description="Download Tessera for Windows, macOS and Linux.">
+  <h1>Download Tessera</h1>
+  <p class="muted" id="release-status">Every download is the newest release from GitHub.</p>
+
+  <div class="grid" style="margin-top: 1.5rem;">
+    {platforms.map((p) => (
+      <div class="card" data-platform={p.id}>
+        <h2 style="margin-top: 0;">{p.name}</h2>
+        <p class="muted">{p.note}</p>
+        <p style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          {p.downloads.map((d, i) => (
+            <a class={`button ${i === 0 ? "primary" : "secondary"}`} data-download={d.id} href={RELEASES_PAGE}>
+              {d.label}
+            </a>
+          ))}
+        </p>
+        <p class="muted" data-size-for={p.id} style="font-size: 0.875rem; min-height: 1.4em;"></p>
+      </div>
+    ))}
+  </div>
+
+  <h2 style="margin-top: 2.5rem;">Before you install</h2>
+  <p>
+    The installers aren't code-signed yet, so your system may warn you the first time. On Windows, choose
+    <em>More info → Run anyway</em>. On macOS, right-click Tessera in Applications and choose <em>Open</em>. The
+    <a href="/docs/getting-started">getting started guide</a> explains each step.
+  </p>
+  <p>
+    Tessera updates itself: when a new version is out, it downloads it in the background and installs it the
+    next time you quit. Older versions and release notes are on
+    <a href="https://github.com/tessera-code/tessera/releases">GitHub</a>.
+  </p>
+</Base>
+
+<script>
+  import { LATEST_RELEASE_API, detectPlatform, formatSize, pickAssets, versionOf, type Release } from "../lib/release";
+
+  const status = document.getElementById("release-status")!;
+
+  // Put the visitor's own platform first.
+  const platform = detectPlatform(navigator.userAgent);
+  const mine = platform && document.querySelector<HTMLElement>(`[data-platform="${platform}"]`);
+  if (mine) {
+    mine.style.order = "-1";
+    mine.style.borderColor = "var(--accent)";
+  }
+
+  async function load(): Promise<void> {
+    const response = await fetch(LATEST_RELEASE_API, { headers: { Accept: "application/vnd.github+json" } });
+    if (response.status === 404) {
+      status.textContent = "There's no release yet. The buttons will work as soon as the first one is published.";
+      return;
+    }
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+    const release = (await response.json()) as Release;
+    const picked = pickAssets(release.assets);
+
+    for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-download]")) {
+      const asset = picked[link.dataset.download as keyof typeof picked];
+      if (asset) link.href = asset.browser_download_url;
+    }
+    for (const line of document.querySelectorAll<HTMLElement>("[data-size-for]")) {
+      const first = line.closest(".card")?.querySelector<HTMLAnchorElement>("[data-download]");
+      const asset = first && picked[first.dataset.download as keyof typeof picked];
+      if (asset) line.textContent = `${asset.name} · ${formatSize(asset.size)}`;
+    }
+
+    const date = release.published_at ? new Date(release.published_at).toLocaleDateString(undefined, { dateStyle: "long" }) : "";
+    status.textContent = `Latest version: ${versionOf(release.tag_name)}${date ? `, released ${date}` : ""}.`;
+  }
+
+  // If GitHub can't be reached (or rate-limits the visitor), the buttons keep linking to the releases page.
+  load().catch(() => {
+    status.textContent = "Couldn't check for the newest version; the buttons open the releases page on GitHub.";
+  });
+</script>

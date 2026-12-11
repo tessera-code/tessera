@@ -20,6 +20,7 @@ apps/
     src/preload/      The only bridge between UI and main process (typed, no Node access in the UI)
     src/renderer/     React + Tailwind UI
     src/shared/       IPC channel names and payload types shared by main, preload and UI
+  website/            Public website (Astro): landing page, downloads, docs
 packages/
   core/               Shared types and the DatabaseAdapter contract
   adapters/<engine>/  One package per database, depending only on core

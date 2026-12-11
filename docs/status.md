@@ -1,6 +1,6 @@
 # Project status
 
-Updated 10 December 2026, with the DynamoDB adapter (#36). The issue-by-issue plan is the
+Updated 11 December 2026, with the first part of the website (#37). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -40,6 +40,10 @@ things stand and what's next.
   button for SQLite) and choose *View ER diagram*. Tables and their foreign keys are laid out
   automatically. You can pick which tables to show, pan and zoom, highlight a table's links,
   and export the picture as SVG or PNG. A table's Structure view lists its foreign keys too.
+- **Website (`apps/website`, Astro):** a landing page, a download page and docs (getting
+  started, connecting to each engine, FAQ). The download buttons ask the GitHub API for the
+  latest release in the browser, so they point at the newest installers without a rebuild.
+  `pnpm --filter @tessera/website dev` runs it locally. Not hosted yet.
 - **Releases:**
   - release-please versioning.
   - Installers for macOS, Windows and Linux on GitHub Releases.
@@ -58,13 +62,12 @@ things stand and what's next.
 |---|---|
 | #1 | Confirm the product name, domain and trademark. |
 | #18, #19 | Code-signing certificates: an Apple Developer ID for macOS, and a Windows certificate. Unsigned builds work, but show OS warnings. |
-| #26 | Decide which features are free and which are paid, and at what price. #27–#29 and the "pro" features (#30–#34) depend on it. |
+| #26 | Decide which features are free and which are paid, and at what price. #27–#29, the "pro" features (#30–#34) and the website's pricing page and checkout link (#37) depend on it. |
+| #37 | Hosting the website: an Azure account for Azure Static Web Apps, its deployment token as a repository secret, and the domain from #1. |
 | — | release-please can't open its release PR yet. Turn on *Settings → Actions → Allow GitHub Actions to create and approve pull requests*, or add a `RELEASE_PLEASE_TOKEN` secret. |
 
 ## Next up (Phase 3)
 
-- **Can start now:**
-  - The website: #37.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #34 AI query assistance.
