@@ -1,6 +1,6 @@
 # Project status
 
-Updated 11 December 2026, with the first part of the website (#37). The issue-by-issue plan is the
+Updated 11 December 2026, with the free and paid decision (#26, ADR 0002). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -62,7 +62,7 @@ things stand and what's next.
 |---|---|
 | #1 | Confirm the product name, domain and trademark. |
 | #18, #19 | Code-signing certificates: an Apple Developer ID for macOS, and a Windows certificate. Unsigned builds work, but show OS warnings. |
-| #26 | Decide which features are free and which are paid, and at what price. #27–#29, the "pro" features (#30–#34) and the website's pricing page and checkout link (#37) depend on it. |
+| #26 | Decided in [ADR 0002](adr/0002-free-and-paid.md), except the price and the payment provider. The checkout link (#37) and licence issuing (#28) wait for the provider. |
 | #37 | Hosting the website: an Azure account for Azure Static Web Apps, its deployment token as a repository secret, and the domain from #1. |
 | — | release-please can't open its release PR yet. Turn on *Settings → Actions → Allow GitHub Actions to create and approve pull requests*, or add a `RELEASE_PLEASE_TOKEN` secret. |
 
