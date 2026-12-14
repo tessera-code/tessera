@@ -6,6 +6,7 @@ import { readKey, readRecords, type Reader } from "./read.js";
 import { infoRows, plain, toResults } from "./replies.js";
 import { columnToField, compareValues, containsGlob, escapeGlob, fieldToColumn, gridValue, groupOf, keyName, matches, rowKey } from "./values.js";
 import { commandText, createCommands, diffCommands, insertCommands, updateCommands } from "./writes.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"], readOnly = false): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000001",
@@ -251,5 +252,12 @@ describe("errors", () => {
     expect(mapRedisError(reply("ERR unknown command 'NOPE'"), { ...ctx, operation: "query" })).toMatchObject({ code: "query-failed" });
     expect(mapRedisError(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }), ctx)).toMatchObject({ code: "unreachable" });
     expect(mapRedisError(new Error("Connection is closed."), ctx)).toMatchObject({ code: "unreachable" });
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "redis", options, readOnly: false });
+  it.each([["{}",true],["{\"url\":\"redis://[::1]:6380/2\"}",true],["{\"url\":\"rediss://cache.example.com:6380\"}",false],["{\"url\":\"not a url\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

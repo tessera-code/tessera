@@ -20,6 +20,8 @@ export const ERROR_CODES = [
   // Tessera itself
   "read-only",
   "confirmation-required",
+  // A paid feature on a remote database, without a licence (ADR 0002)
+  "licence-required",
   "not-found",
   "invalid-input",
   "settings-read-only",

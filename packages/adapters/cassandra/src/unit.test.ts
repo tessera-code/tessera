@@ -6,6 +6,7 @@ import { mapCassandraError } from "./errors.js";
 import factory, { quote } from "./index.js";
 import { parseSettings } from "./options.js";
 import { compareRecords, compareValues, passes, prepareValue, toJsonSafe, typeName, type ColumnType } from "./values.js";
+import localityFactory from "./index.js";
 
 const { types } = cassandra;
 const t = types.dataTypes;
@@ -177,5 +178,12 @@ describe("CQL", () => {
 
   it("quotes names", () => {
     expect(quote('My "Table"')).toBe('"My ""Table"""');
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "cassandra", options, readOnly: false });
+  it.each([["{}",true],["{\"host\":\"cassandra-1.example.com\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

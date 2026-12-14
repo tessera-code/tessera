@@ -461,6 +461,8 @@ export function sqliteAdapterFactory(hostPath?: string): AdapterFactory {
     capabilities,
     connectionFields,
     usesPassword: false,
+    // A database file is always on this computer (or a drive it mounts).
+    isLocal: () => true,
     create: () => new SqliteAdapter(hostPath ?? join(dirname(fileURLToPath(import.meta.url)), "host.ts")),
   };
 }

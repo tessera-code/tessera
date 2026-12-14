@@ -1,0 +1,16 @@
+{
+  "name": "@tessera/licensing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tessera licences: Ed25519-signed licence keys, checked offline.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

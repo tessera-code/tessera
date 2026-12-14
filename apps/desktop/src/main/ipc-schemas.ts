@@ -71,6 +71,9 @@ export const optionalRecordKeySchema = recordKeySchema.optional();
 
 export const runQueryOptionsSchema = z.strictObject({ confirmed: z.boolean().optional() }).optional();
 
+/** A pasted licence key, perhaps with the e-mail text around it. */
+export const licenceTextSchema = z.string().min(1, "Paste the licence key.").max(20_000);
+
 export const queryTextSchema = z.string().min(1, "The query is empty.").max(1_000_000);
 
 export const connectionTestInputSchema = z.strictObject({

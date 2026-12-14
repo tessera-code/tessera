@@ -47,6 +47,13 @@ export interface TesseraApi {
     /** Restarts into the downloaded update (state "ready"). */
     install(): Promise<void>;
   };
+  licence: {
+    status(): Promise<LicenceStatus>;
+    /** Checks a pasted licence key and saves it. Fails with `invalid-input` saying what's wrong. */
+    install(text: string): Promise<LicenceStatus>;
+    /** Forgets the licence on this computer. */
+    remove(): Promise<LicenceStatus>;
+  };
   connections: {
     list(): Promise<ConnectionList>;
     create(input: ConnectionInput): Promise<ConnectionSummary>;
@@ -176,6 +183,15 @@ export interface TesseraApi {
     trustHostKey(key: HostKeyInfo): Promise<void>;
   };
 }
+
+/**
+ * The licence entered on this computer (ADR 0002). `invalid`: a saved licence that no
+ * longer verifies; it unlocks nothing.
+ */
+export type LicenceStatus =
+  | { state: "none" }
+  | { state: "valid"; id: string; email: string; name?: string; issuedAt: string }
+  | { state: "invalid"; message: string };
 
 /** Stable: normal releases. Beta: also GitHub pre-releases. */
 export type UpdateChannel = "stable" | "beta";
@@ -566,6 +582,9 @@ export const IpcChannel = {
   updatesCheck: "updates:check",
   updatesSetChannel: "updates:set-channel",
   updatesInstall: "updates:install",
+  licenceStatus: "licence:status",
+  licenceInstall: "licence:install",
+  licenceRemove: "licence:remove",
   // Main → UI events.
   eventUpdateStatus: "event:update-status",
   eventShowUpdates: "event:show-updates",

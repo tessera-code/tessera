@@ -3,6 +3,7 @@ import type { UpdateChannel, UpdateStatus } from "../../../shared/ipc";
 import { api, events } from "../api";
 import { Button, Dialog, Spinner } from "../components/ui";
 import { toIpcError } from "../connections/useConnections";
+import { LicenceSection } from "./Licence";
 import { sidebarUpdate, updateSummary } from "./update-model";
 
 /** The update status, kept current by events from main. */
@@ -48,7 +49,7 @@ export function UpdateFooter({ status }: { status: UpdateStatus | undefined }) {
   );
 }
 
-/** App settings. For now: updates (version, channel, check, restart). */
+/** App settings: the licence, and updates (version, channel, check, restart). */
 export function SettingsDialog({ status, onClose }: { status: UpdateStatus | undefined; onClose: () => void }) {
   const [failure, setFailure] = useState<string | null>(null);
   const u = status?.update;
@@ -66,7 +67,9 @@ export function SettingsDialog({ status, onClose }: { status: UpdateStatus | und
 
   return (
     <Dialog title="Settings" onClose={onClose}>
-      <section aria-labelledby="settings-updates">
+      <LicenceSection />
+
+      <section aria-labelledby="settings-updates" className="mt-6 border-t border-border pt-5">
         <h3 id="settings-updates" className="text-sm font-semibold">
           Updates
         </h3>

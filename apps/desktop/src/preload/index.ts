@@ -13,6 +13,11 @@ const api: TesseraBridge = {
     setChannel: (channel) => ipcRenderer.invoke(IpcChannel.updatesSetChannel, channel),
     install: () => ipcRenderer.invoke(IpcChannel.updatesInstall),
   },
+  licence: {
+    status: () => ipcRenderer.invoke(IpcChannel.licenceStatus),
+    install: (text) => ipcRenderer.invoke(IpcChannel.licenceInstall, text),
+    remove: () => ipcRenderer.invoke(IpcChannel.licenceRemove),
+  },
   connections: {
     list: () => ipcRenderer.invoke(IpcChannel.connectionsList),
     create: (input) => ipcRenderer.invoke(IpcChannel.connectionsCreate, input),

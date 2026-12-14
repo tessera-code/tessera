@@ -104,6 +104,20 @@ export function parseSettings(config: ConnectionConfig): OracleSettings {
 }
 
 /**
+ * The hosts the settings connect to, for deciding whether the database is local: the host
+ * field, every HOST= of a connect descriptor, or the hosts of an Easy Connect string. A
+ * tnsnames.ora alias names no host here, so it gives none (remote).
+ */
+export function serverHosts(s: OracleSettings): string[] {
+  if (s.server) return [s.server.host];
+  const descriptor = [...s.connectString.matchAll(/\(\s*HOST\s*=\s*([^)\s]+)\s*\)/gi)].map((m) => m[1]!);
+  if (descriptor.length > 0 || s.connectString.includes("(")) return descriptor;
+  const easy = /^(?:tcps?:\/\/)?([^/?]+)/i.exec(s.connectString.trim());
+  if (!easy || !/[:/]/.test(s.connectString)) return [];
+  return easy[1]!.split(",").map((h) => (/^\[([^\]]+)\]/.exec(h) ?? /^([^:]+)/.exec(h))?.[1] ?? h);
+}
+
+/**
  * The server an SSH tunnel forwards to. Only for host, port and service:
  * a connect string can name several addresses, and TLS (TCPS) checks the
  * certificate against the host in the connect string, which through a

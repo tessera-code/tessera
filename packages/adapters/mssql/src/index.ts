@@ -9,6 +9,8 @@ import {
   splitTsqlBatches,
   TesseraError,
   throwIfCancelled,
+  isLoopbackHost,
+  localWhen,
   type AdapterCapabilities,
   type AdapterFactory,
   type ChangeSet,
@@ -606,6 +608,7 @@ const factory: AdapterFactory = {
   connectionFields,
   usesPassword: true,
   tunnelTarget,
+  isLocal: (config) => localWhen(() => isLoopbackHost(parseSettings(config).host)),
   create: () => new MssqlAdapter(),
 };
 export default factory;

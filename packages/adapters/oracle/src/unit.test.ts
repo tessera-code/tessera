@@ -4,6 +4,7 @@ import { cleanMessage, mapOracleError } from "./errors.js";
 import { parseSettings, tunnelConnectString, tunnelTarget } from "./options.js";
 import { changeStatements, ident, inlineSql, insertStatement, orderClause, Params, prepareValue, whereClause, type ColumnsInfo } from "./sql.js";
 import { columnType, exactSelect, numberValue, toJsonSafe } from "./values.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"], readOnly = false): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000001",
@@ -138,5 +139,12 @@ describe("errors", () => {
   it("drops oracledb's help links and connection IDs from messages", () => {
     expect(cleanMessage("ORA-00942: table or view \"X\" does not exist\nHelp: https://docs.oracle.com/error-help/db/ora-00942/")).toBe('ORA-00942: table or view "X" does not exist');
     expect(cleanMessage("NJS-510: timed out. (CONNECTION_ID=abc==)")).toBe("NJS-510: timed out.");
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "oracle", options, readOnly: false });
+  it.each([["{\"host\":\"localhost\",\"serviceName\":\"FREEPDB1\"}",true],["{\"connectString\":\"localhost:1521/FREEPDB1\"}",true],["{\"connectString\":\"tcps://db.example.com:2484/svc\"}",false],["{\"connectString\":\"(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=127.0.0.1)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=X)))\"}",true],["{\"connectString\":\"(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(HOST=localhost))(ADDRESS=(HOST=db2.example.com))))\"}",false],["{\"connectString\":\"MYALIAS\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

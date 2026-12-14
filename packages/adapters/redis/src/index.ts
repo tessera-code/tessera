@@ -10,6 +10,8 @@ import {
   splitRedisCommands,
   TesseraError,
   throwIfCancelled,
+  isLoopbackHost,
+  localWhen,
   type AdapterCapabilities,
   type AdapterFactory,
   type ChangeSet,
@@ -824,6 +826,7 @@ const factory: AdapterFactory = {
     const { host, port } = parseSettings(config);
     return { host, port };
   },
+  isLocal: (config) => localWhen(() => isLoopbackHost(parseSettings(config).host)),
   create: () => new RedisAdapter(),
 };
 

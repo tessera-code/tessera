@@ -14,6 +14,7 @@ import {
   importFileIdSchema,
   importFileOptionsSchema,
   importRequestSchema,
+  licenceTextSchema,
   dataRecordSchema,
   exportedPathSchema,
   filePickerOptionsSchema,
@@ -35,6 +36,7 @@ import {
 } from "./ipc-schemas";
 import type { ExportService } from "./export/export-service";
 import type { ImportService } from "./import/import-service";
+import type { LicenceService } from "./licence/licence-service";
 import type { SessionManager } from "./sessions/session-manager";
 import type { KnownHosts } from "./storage/known-hosts";
 import type { UpdateService } from "./updater";
@@ -62,9 +64,10 @@ export interface IpcDependencies {
   knownHosts: KnownHosts;
   exports: ExportService;
   imports: ImportService;
+  licence: LicenceService;
 }
 
-export function registerIpc({ connections, sessions, registry, updates, knownHosts, exports, imports }: IpcDependencies): void {
+export function registerIpc({ connections, sessions, registry, updates, knownHosts, exports, imports, licence }: IpcDependencies): void {
   const id = connectionIdSchema;
   const unchecked = z.unknown();
 
@@ -80,6 +83,11 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
   handle(IpcChannel.updatesCheck, [], () => updates.check());
   handle(IpcChannel.updatesSetChannel, [z.enum(["stable", "beta"])], (channel) => updates.setChannel(channel));
   handle(IpcChannel.updatesInstall, [], () => updates.install());
+
+  // The licence (see LicenceService and ADR 0002).
+  handle(IpcChannel.licenceStatus, [], () => licence.status());
+  handle(IpcChannel.licenceInstall, [licenceTextSchema], (text) => licence.install(text));
+  handle(IpcChannel.licenceRemove, [], () => licence.remove());
 
   // Connections. Deleting one, or changing how it connects, closes its open
   // session, so the next open uses the new settings. Renaming doesn't.
