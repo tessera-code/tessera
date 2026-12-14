@@ -286,6 +286,7 @@ const factory: AdapterFactory = {
     { key: "connectDelayMs", kind: "number", label: "Connect delay (ms)", placeholder: "0", min: 0, max: 600_000 },
   ],
   usesPassword: true,
+  isLocal: () => true,
   create: () => new MemoryAdapter(),
 };
 export default factory;

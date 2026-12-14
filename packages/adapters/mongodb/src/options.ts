@@ -145,6 +145,19 @@ const AUTHORITY = /^(mongodb(?:\+srv)?:\/\/)([^@/?]*@)?([^/?]*)/i;
  * host in the connection string. A tunnel reaches one address, so not a
  * mongodb+srv:// string or several hosts.
  */
+/**
+ * The hosts the settings connect to, for deciding whether the database is local. A
+ * mongodb+srv:// string names a DNS record, not hosts, so it gives none (remote).
+ */
+export function serverHosts(s: MongoSettings): string[] {
+  if (!s.url) return [s.host];
+  if (/^mongodb\+srv:/i.test(s.url)) return [];
+  return (AUTHORITY.exec(s.url)?.[3] ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((h) => decodeURIComponent((/^\[([^\]]+)\]/.exec(h) ?? /^([^:]+)/.exec(h))?.[1] ?? h));
+}
+
 export function serverOf(s: MongoSettings): Endpoint {
   if (!s.url) return { host: s.host, port: s.port };
   const m = AUTHORITY.exec(s.url);

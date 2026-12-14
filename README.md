@@ -25,6 +25,7 @@ packages/
   core/               Shared types and the DatabaseAdapter contract
   adapters/<engine>/  One package per database, depending only on core
   ssh/                SSH tunnels to databases behind a bastion host
+  licensing/          Licence keys: Ed25519-signed, checked offline
 ```
 
 **Rules**

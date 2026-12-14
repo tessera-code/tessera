@@ -4,6 +4,7 @@ import { mapMssqlError, type ErrorContext } from "./errors.js";
 import { parseSettings, poolConfig, tunnelTarget } from "./options.js";
 import { changeStatements, ident, inlineSql, orderClause, Params, prepareValue, whereClause } from "./sql.js";
 import { columnType, exactSelect, toJsonSafe } from "./values.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"], readOnly = false): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000000",
@@ -159,5 +160,12 @@ describe("values", () => {
     expect(exactSelect({ name: "decimal", maxLength: 17, precision: 38, scale: 4 })).toMatch(/varchar\(50\)/);
     expect(exactSelect({ name: "decimal", maxLength: 9, precision: 10, scale: 2 })).toBeUndefined();
     expect(exactSelect({ name: "int", maxLength: 4, precision: 10, scale: 0 })).toBeUndefined();
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "mssql", options, readOnly: false });
+  it.each([["{\"host\":\"localhost\",\"instance\":\"SQLEXPRESS\"}",true],["{\"host\":\"sql.example.com\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

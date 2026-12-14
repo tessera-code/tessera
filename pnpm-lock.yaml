@@ -235,6 +235,9 @@ importers:
       '@tessera/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@tessera/licensing':
+        specifier: workspace:*
+        version: link:../../packages/licensing
       cassandra-driver:
         specifier: 4.10.0
         version: 4.10.0
@@ -422,6 +425,8 @@ importers:
         version: link:../../core
 
   packages/core: {}
+
+  packages/licensing: {}
 
   packages/ssh:
     dependencies:

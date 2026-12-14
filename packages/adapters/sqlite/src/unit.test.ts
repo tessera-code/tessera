@@ -6,6 +6,7 @@ import { parseSettings } from "./options.js";
 import { changeStatements, ident, inlineSql, orderClause, prepareValue, whereClause } from "./sql.js";
 import { declaredType, resultType, toJsonSafe } from "./values.js";
 import type { SqlValue } from "./protocol.js";
+import { sqliteAdapterFactory as localityFactory } from "./index.js";
 
 const config = (options: ConnectionConfig["options"]): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000000",
@@ -153,5 +154,12 @@ describe("values", () => {
     });
     expect(statementResult({ columns: [], rows: [], changes: 4 }, true)).toEqual({ fields: [], records: [], affected: 4 });
     expect(statementResult({ columns: [], rows: [], changes: 4 }, false)).toEqual({ fields: [], records: [] });
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "sqlite", options, readOnly: false });
+  it.each([["{\"path\":\"/data/app.db\"}",true]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory().isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

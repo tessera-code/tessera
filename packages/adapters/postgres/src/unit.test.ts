@@ -5,6 +5,7 @@ import { parseSettings, poolConfig } from "./options.js";
 import { ident, keyCondition, orderClause, Params, whereClause } from "./sql.js";
 import { toJsonSafe } from "./values.js";
 import { changeStatements, inlineSql, literal } from "./changes.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"]): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000000",
@@ -179,5 +180,12 @@ describe("change statements", () => {
       `UPDATE "a$1" SET "x" = 'it''s', "y" = NULL, "z" = 10.5 WHERE "id" = TRUE`,
     );
     expect(literal({ a: "'" })).toBe(`'{"a":"''"}'`);
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "postgres", options, readOnly: false });
+  it.each([["{\"host\":\"localhost\"}",true],["{\"host\":\"127.0.0.1\",\"port\":5433}",true],["{\"host\":\"/var/run/postgresql\"}",true],["{\"host\":\"db.example.com\"}",false],["{}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

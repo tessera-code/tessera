@@ -7,6 +7,7 @@ import { clientConfig, parseSettings, serverOf, urlHasPassword } from "./options
 import { shellLiteral } from "./preview.js";
 import { toBson } from "./shell.js";
 import { fromCell, inferFields, keyMatch, literalValue, toCell, toNested, toRecord } from "./values.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"], readOnly = false): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000000",
@@ -222,5 +223,12 @@ describe("documents for the editor", () => {
     expect(sameId(id, "65f1c0ffee00000000000001")).toBe(false);
     expect(() => fromDocumentJson([] as never)).toThrow(/JSON object/);
     expect(() => fromDocumentJson({ _id: { $oid: "nope" } })).toThrow(/Extended JSON/);
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "mongodb", options, readOnly: false });
+  it.each([["{\"host\":\"localhost\"}",true],["{\"url\":\"mongodb://localhost:27017,127.0.0.1:27018/?replicaSet=rs0\"}",true],["{\"url\":\"mongodb://localhost,db2.example.com/\"}",false],["{\"url\":\"mongodb+srv://cluster0.example.net/\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

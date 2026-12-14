@@ -6,6 +6,8 @@ import {
   ReadOnlyConnectionError,
   TesseraError,
   throwIfCancelled,
+  allLoopback,
+  localWhen,
   type AdapterCapabilities,
   type AdapterFactory,
   type ChangeSet,
@@ -32,7 +34,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { mapMongoError, type ErrorContext } from "./errors.js";
-import { clientConfig, connectionFields, describeServer, parseSettings, serverOf, type MongoSettings } from "./options.js";
+import { clientConfig, connectionFields, describeServer, parseSettings, serverHosts, serverOf, type MongoSettings } from "./options.js";
 import { RAW_BSON, runStatement, statementCursor, type ShellSession } from "./shell.js";
 import { shellLiteral } from "./preview.js";
 import { fromDocumentJson, keepNumberTypes, sameId, toDocumentJson } from "./documents.js";
@@ -484,6 +486,7 @@ const factory: AdapterFactory = {
   connectionFields,
   usesPassword: true,
   tunnelTarget: (config) => serverOf(parseSettings(config)),
+  isLocal: (config) => localWhen(() => allLoopback(serverHosts(parseSettings(config)))),
   create: () => new MongoAdapter(),
 };
 export default factory;

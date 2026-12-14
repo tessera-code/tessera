@@ -255,5 +255,13 @@ export interface AdapterFactory {
    * string naming several hosts. Engines without it don't offer tunnels.
    */
   tunnelTarget?(config: ConnectionConfig): Endpoint;
+  /**
+   * Whether these settings reach a database on this computer: a file database, or servers
+   * that are all loopback addresses (see `isLoopbackHost`). Licensing makes everything free
+   * on local databases (ADR 0002). Must not throw: settings it can't read count as remote.
+   * The app treats connections through an SSH tunnel as remote whatever this says.
+   * Engines without it are always remote.
+   */
+  isLocal?(config: ConnectionConfig): boolean;
   create(): DatabaseAdapter;
 }

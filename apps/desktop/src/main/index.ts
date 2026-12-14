@@ -5,6 +5,7 @@ import { ConnectionService } from "./connections/connection-service";
 import { ExportService } from "./export/export-service";
 import { chooseExportDestination, chooseImportFile } from "./files";
 import { ImportService } from "./import/import-service";
+import { LicenceService } from "./licence/licence-service";
 import { registerIpc } from "./ipc";
 import { SessionManager } from "./sessions/session-manager";
 import { sshTunnels } from "./sessions/tunnels";
@@ -65,17 +66,18 @@ function createWindow(): void {
 }
 
 /** Loads saved settings and passwords from the user's data folder. */
-async function openStores(): Promise<{ connections: ConnectionService; settings: SettingsStore; knownHosts: KnownHosts }> {
+async function openStores(): Promise<{ connections: ConnectionService; settings: SettingsStore; knownHosts: KnownHosts; licence: LicenceService }> {
   const dir = app.getPath("userData");
-  const [settings, secrets, knownHosts] = await Promise.all([
+  const [settings, secrets, knownHosts, licence] = await Promise.all([
     SettingsStore.open({ dir }),
     SecretStore.open({ dir, cipher: electronCipher }),
     KnownHosts.open({ dir }),
+    LicenceService.open({ dir }),
   ]);
   if (knownHosts.warning) console.warn(knownHosts.warning);
   const connections = new ConnectionService(settings, secrets);
   await connections.pruneSecrets();
-  return { connections, settings, knownHosts };
+  return { connections, settings, knownHosts, licence };
 }
 
 /** Updates from GitHub Releases, reported to every window. */
@@ -122,8 +124,9 @@ void app.whenReady().then(async () => {
   let connections: ConnectionService;
   let settings: SettingsStore;
   let knownHosts: KnownHosts;
+  let licence: LicenceService;
   try {
-    ({ connections, settings, knownHosts } = await openStores());
+    ({ connections, settings, knownHosts, licence } = await openStores());
   } catch (err) {
     dialog.showErrorBox(
       "Tessera can't start",
@@ -151,7 +154,7 @@ void app.whenReady().then(async () => {
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IpcChannel.eventImportProgress, progress);
     },
   });
-  registerIpc({ connections, sessions, registry, updates, knownHosts, exports, imports });
+  registerIpc({ connections, sessions, registry, updates, knownHosts, exports, imports, licence });
   closeSessionsOnQuit(sessions);
   installMenu(() => {
     void updates.check();

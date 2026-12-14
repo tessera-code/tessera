@@ -5,6 +5,7 @@ import { statementResults } from "./index.js";
 import { connectionConfig, parseSettings } from "./options.js";
 import { changeStatements, ident, inlineSql, keyCondition, orderClause, prepareValue, whereClause } from "./sql.js";
 import { toJsonSafe, typeName } from "./values.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"], readOnly = false): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000000",
@@ -187,5 +188,12 @@ describe("query results", () => {
     expect(typeName({ typeName: "BLOB", characterSet: 33 })).toBe("text");
     expect(typeName({ typeName: "NEWDECIMAL" })).toBe("decimal");
     expect(typeName({ typeName: "BLOB", characterSet: 33, extendedFormat: "json" })).toBe("json");
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "mysql", options, readOnly: false });
+  it.each([["{\"host\":\"127.0.0.1\"}",true],["{\"host\":\"10.0.0.4\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

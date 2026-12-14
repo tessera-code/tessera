@@ -3,6 +3,7 @@ import type { ConnectionConfig } from "@tessera/core";
 import { mapDynamoError } from "./errors.js";
 import { parseSettings } from "./options.js";
 import { compareRecords, decodeKey, encodeKey, inferFields, numberFrom, passes, toAttribute, toJson, toKeyAttribute } from "./values.js";
+import localityFactory from "./index.js";
 
 const config = (options: ConnectionConfig["options"]): ConnectionConfig => ({
   id: "00000000-0000-4000-8000-000000000001",
@@ -132,5 +133,12 @@ describe("values", () => {
     const key = { pk: { S: "a" }, n: { N: "1" }, b: { B: new Uint8Array([1, 2]) } };
     expect(decodeKey(encodeKey(key))).toEqual(key);
     expect(decodeKey("not a key")).toBeUndefined();
+  });
+});
+
+describe("isLocal", () => {
+  const settings = (options: ConnectionConfig["options"]): ConnectionConfig => ({ id: "c", name: "c", engine: "dynamodb", options, readOnly: false });
+  it.each([["{\"region\":\"eu-west-1\"}",false],["{\"region\":\"eu-west-1\",\"endpoint\":\"http://localhost:8000\"}",true],["{\"region\":\"eu-west-1\",\"endpoint\":\"https://dynamodb.eu-west-1.amazonaws.com\"}",false]] as [string, boolean][])("%s is local: %s", (options, expected) => {
+    expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });

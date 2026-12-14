@@ -8,6 +8,8 @@ import {
   ReadOnlyConnectionError,
   TesseraError,
   throwIfCancelled,
+  allLoopback,
+  localWhen,
   type AdapterCapabilities,
   type AdapterFactory,
   type ChangeSet,
@@ -35,7 +37,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { mapOracleError, type ErrorContext } from "./errors.js";
-import { connectionFields, parseSettings, tunnelConnectString, tunnelTarget, walletFolder, type OracleSettings } from "./options.js";
+import { connectionFields, parseSettings, serverHosts, tunnelConnectString, tunnelTarget, walletFolder, type OracleSettings } from "./options.js";
 import {
   assertColumns,
   binds,
@@ -659,6 +661,7 @@ const factory: AdapterFactory = {
   connectionFields,
   usesPassword: true,
   tunnelTarget,
+  isLocal: (config) => localWhen(() => allLoopback(serverHosts(parseSettings(config)))),
   create: () => new OracleAdapter(),
 };
 export default factory;

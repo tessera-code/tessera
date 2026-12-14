@@ -45,6 +45,7 @@
     "@tessera/adapter-redis": "workspace:*",
     "@tessera/adapter-sqlite": "workspace:*",
     "@tessera/core": "workspace:*",
+    "@tessera/licensing": "workspace:*",
     "cassandra-driver": "4.10.0",
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",

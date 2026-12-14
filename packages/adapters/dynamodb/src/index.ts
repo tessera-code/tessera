@@ -16,6 +16,8 @@ import {
   CancelledError,
   TesseraError,
   throwIfCancelled,
+  isLoopbackHost,
+  localWhen,
   type AdapterCapabilities,
   type AdapterFactory,
   type ConnectionConfig,
@@ -564,6 +566,12 @@ const factory: AdapterFactory = {
   capabilities,
   connectionFields,
   usesPassword: true,
+  // Only another endpoint, such as DynamoDB Local, can be on this computer; AWS never is.
+  isLocal: (config) =>
+    localWhen(() => {
+      const { endpoint } = parseSettings(config);
+      return endpoint !== undefined && isLoopbackHost(new URL(endpoint).hostname);
+    }),
   create: () => new DynamoAdapter(),
 };
 
