@@ -187,3 +187,12 @@ describe("isLocal", () => {
     expect(localityFactory.isLocal?.(settings(JSON.parse(options) as ConnectionConfig["options"]))).toBe(expected);
   });
 });
+
+describe("paid CQL statements", () => {
+  it("marks creating keyspaces and tables, and role management, but not data or batches", () => {
+    const paid = analyzeCql(
+      "CREATE KEYSPACE k WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}; CREATE ROLE r; GRANT SELECT ON k.t TO r; INSERT INTO k.t (id) VALUES (1); BEGIN BATCH INSERT INTO k.t (id) VALUES (2); APPLY BATCH; DROP TABLE k.t",
+    ).map((s) => s.paid);
+    expect(paid).toEqual(["Creating tables and other objects", "Managing users and permissions", "Managing users and permissions", undefined, undefined, undefined]);
+  });
+});

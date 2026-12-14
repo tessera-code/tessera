@@ -1,4 +1,4 @@
-import type { StatementAnalysis } from "./adapter.js";
+import { PAID_STATEMENTS, type StatementAnalysis } from "./adapter.js";
 
 /**
  * Redis commands as the query editor takes them: one command per line,
@@ -194,6 +194,22 @@ export function refusedRedisCommand(args: readonly string[]): string | undefined
 }
 
 /**
+ * Commands that use paid functionality on remote servers (ADR 0002): user management,
+ * snapshots (backup) and replication. Keys are data, so writing them is free.
+ */
+const REDIS_PAID: Record<string, string> = {
+  "ACL|SETUSER": PAID_STATEMENTS.users,
+  "ACL|DELUSER": PAID_STATEMENTS.users,
+  "ACL|LOAD": PAID_STATEMENTS.users,
+  "ACL|SAVE": PAID_STATEMENTS.users,
+  SAVE: PAID_STATEMENTS.backup,
+  BGSAVE: PAID_STATEMENTS.backup,
+  REPLICAOF: PAID_STATEMENTS.replication,
+  SLAVEOF: PAID_STATEMENTS.replication,
+  FAILOVER: PAID_STATEMENTS.replication,
+};
+
+/**
  * What each command in `text` does. Commands Tessera doesn't know count as
  * writes, so read-only connections only run commands known to be reads.
  * Lines that don't parse are reported as writes too; running them fails.
@@ -212,6 +228,8 @@ export function analyzeRedis(text: string): StatementAnalysis[] {
     const analysis: StatementAnalysis = { text: line, command, kind };
     const destructive = DESTRUCTIVE[id] ?? DESTRUCTIVE[command.split(" ")[0]!];
     if (destructive) analysis.destructive = destructive;
+    const paid = REDIS_PAID[id] ?? REDIS_PAID[command.split(" ")[0]!];
+    if (paid) analysis.paid = paid;
     return analysis;
   });
 }

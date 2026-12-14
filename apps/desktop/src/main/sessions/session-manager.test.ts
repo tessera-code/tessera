@@ -271,6 +271,22 @@ describe("query safety", () => {
     expect(() => checkQuery(adapter, cfg, "DELETE FROM orders WHERE id = 1", false)).not.toThrow();
   });
 
+  it("needs a licence for paid statements, before asking to confirm anything", () => {
+    const { adapter, config: cfg } = sqlAdapter(false);
+    const asked: string[] = [];
+    const refuse = (what: string) => {
+      asked.push(what);
+      throw new TesseraError("licence-required", `${what} on remote databases needs a Tessera licence.`);
+    };
+    expect(() => checkQuery(adapter, cfg, "DROP TABLE old; CREATE TABLE t (id int)", false, refuse)).toThrow(
+      expect.objectContaining({ code: "licence-required", message: expect.stringMatching(/^Creating tables and other objects/) }),
+    );
+    expect(() => checkQuery(adapter, cfg, "GRANT SELECT ON t TO bob", false, refuse)).toThrow(/^Managing users and permissions/);
+    expect(asked).toEqual(["Creating tables and other objects", "Managing users and permissions"]);
+    // Free statements never ask.
+    expect(() => checkQuery(adapter, cfg, "ALTER TABLE t ADD c int; INSERT INTO t VALUES (1)", false, refuse)).not.toThrow();
+  });
+
   it("checks queries before they reach the adapter", async () => {
     const { sessions } = setup({ saved: config({ readOnly: true }) });
     await sessions.open(ID);

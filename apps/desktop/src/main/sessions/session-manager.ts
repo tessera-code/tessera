@@ -242,7 +242,8 @@ export class SessionManager {
     return this.call(
       connectionId,
       (a, signal) => {
-        checkQuery(a, this.sessions.get(connectionId)!.config, text, confirmed);
+        const config = this.sessions.get(connectionId)!.config;
+        checkQuery(a, config, text, confirmed, (what) => this.options.entitlements?.require(config, what));
         return a.runQuery(text, { signal });
       },
       { requestId },
@@ -411,7 +412,14 @@ const shorten = (sql: string): string => {
  *   check doesn't depend on that);
  * - destructive statements need the user's confirmation.
  */
-export function checkQuery(adapter: DatabaseAdapter, config: ConnectionConfig, text: string, confirmed: boolean): void {
+export function checkQuery(
+  adapter: DatabaseAdapter,
+  config: ConnectionConfig,
+  text: string,
+  confirmed: boolean,
+  /** Throws `licence-required` unless the named paid functionality may be used (see Entitlements). */
+  requirePaid?: (what: string) => void,
+): void {
   const statements = adapter.analyzeQuery?.(text);
   if (config.readOnly) {
     if (!statements) {
@@ -426,6 +434,9 @@ export function checkQuery(adapter: DatabaseAdapter, config: ConnectionConfig, t
       );
     }
   }
+  // Before asking to confirm: there's no point confirming what won't run.
+  const paid = (statements ?? []).find((s) => s.paid);
+  if (paid?.paid && requirePaid) requirePaid(paid.paid);
   const destructive = (statements ?? []).filter((s) => s.destructive);
   if (destructive.length > 0 && !confirmed) {
     throw new TesseraError(
