@@ -57,3 +57,12 @@ main { padding: 2.5rem 0 4rem; }
   .docs { grid-template-columns: 1fr; }
   .site-header nav { gap: 0.9rem; }
 }
+.compare { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.compare th, .compare td { border-bottom: 1px solid var(--border); padding: 0.6rem 0.75rem; text-align: center; vertical-align: top; }
+.compare thead th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.compare th[scope="row"], .compare thead th:first-child { text-align: left; font-weight: 500; }
+.compare th.group { text-align: left; background: var(--panel); font-weight: 700; }
+.compare .detail { display: block; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+.compare .tag { margin-left: 0.5rem; padding: 0 0.4rem; border: 1px solid var(--border); border-radius: 4px; font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+.compare .yes { color: var(--accent); font-weight: 700; }
+.compare .no { color: var(--muted); }
