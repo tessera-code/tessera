@@ -81,8 +81,10 @@ Tests sit next to the code as `*.test.ts` and run with [Vitest](https://vitest.d
 - **One issue, one branch, one PR.** Name the branch `<type>/<issue>-<short-name>`, for
   example `feat/6-postgres-adapter`.
 - **Reference the issue** in the PR description with `Closes #<n>`, so merging closes it.
-- **Squash-merge.** The PR title becomes the commit on `main`, so it must follow
-  [Conventional Commits](https://www.conventionalcommits.org/). CI checks this.
+- **Squash-merge** ("Squash and merge" on GitHub). The PR title becomes the commit on `main`, so
+  it must follow [Conventional Commits](https://www.conventionalcommits.org/). CI checks this. A
+  merge commit would put the change in the release notes twice.
+- **Website-only changes** (`apps/website`) don't affect the app's version or release notes.
 
 | Type | Use for | Version bump |
 |---|---|---|

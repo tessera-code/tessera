@@ -18,6 +18,8 @@
   "packages": {
     ".": {
       "package-name": "tessera",
+      "initial-version": "0.1.0",
+      "exclude-paths": ["apps/website"],
       "changelog-path": "CHANGELOG.md",
       "extra-files": [{ "type": "json", "path": "apps/desktop/package.json", "jsonpath": "$.version" }]
     }
