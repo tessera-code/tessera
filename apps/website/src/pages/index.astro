@@ -16,8 +16,8 @@ const engines = [
 const features = [
   { title: "Browse and edit", text: "Open any table, collection or key, filter and sort it, and change values in the grid. Edits are saved only when you say so." },
   { title: "Query editor", text: "Run SQL, MongoDB shell commands, Redis commands, CQL or PartiQL, with results in a grid and a Cancel button for slow queries." },
-  { title: "Import and export", text: "Export results and tables to CSV, Excel, JSON or SQL, and import spreadsheets and CSV files into new or existing tables." },
-  { title: "ER diagrams and schema compare", text: "See how tables relate, and compare two PostgreSQL schemas to get the script that makes one match the other." },
+  { title: "Import and export", paid: true, text: "Export results and tables to CSV, Excel, JSON or SQL, and import spreadsheets and CSV files into new or existing tables." },
+  { title: "ER diagrams and schema compare", paid: true, text: "See how tables relate, and compare two PostgreSQL schemas to get the script that makes one match the other." },
   { title: "SSH tunnels", text: "Reach databases behind a bastion host. Tessera opens the tunnel for you and reconnects if it drops." },
   { title: "Safe by default", text: "Passwords stay in your operating system's keychain. Mark a connection read-only, or give production a red colour tag." },
 ];
@@ -45,9 +45,20 @@ const features = [
         <div class="card">
           <h3>{f.title}</h3>
           <p class="muted">{f.text}</p>
+          {"paid" in f && f.paid && <p style="font-size: 0.85rem; margin-bottom: 0;"><a href="/pricing#compare">Licence needed on remote databases</a></p>}
         </div>
       ))}
     </div>
+  </section>
+
+  <section style="margin-top: 3rem;">
+    <h2>Free, with an optional licence</h2>
+    <p class="muted" style="max-width: 44rem;">
+      Everything is free on databases on your own computer. On remote and cloud databases, browsing, querying and
+      editing data are free too. A one-time licence adds creating tables and other objects, import and export,
+      schema compare, ER diagrams, and more as they arrive.
+    </p>
+    <p><a href="/pricing#compare">Compare free and licensed features</a></p>
   </section>
 
   <section style="margin-top: 3rem;">
