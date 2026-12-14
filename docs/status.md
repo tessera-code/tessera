@@ -1,6 +1,6 @@
 # Project status
 
-Updated 11 December 2026, with the free and paid decision (#26, ADR 0002). The issue-by-issue plan is the
+Updated 14 December 2026, with the website's pricing page (#37). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -40,7 +40,7 @@ things stand and what's next.
   button for SQLite) and choose *View ER diagram*. Tables and their foreign keys are laid out
   automatically. You can pick which tables to show, pan and zoom, highlight a table's links,
   and export the picture as SVG or PNG. A table's Structure view lists its foreign keys too.
-- **Website (`apps/website`, Astro):** a landing page, a download page and docs (getting
+- **Website (`apps/website`, Astro):** a landing page, a download page, a pricing page and docs (getting
   started, connecting to each engine, FAQ). The download buttons ask the GitHub API for the
   latest release in the browser, so they point at the newest installers without a rebuild.
   `pnpm --filter @tessera/website dev` runs it locally. Not hosted yet.
@@ -62,7 +62,7 @@ things stand and what's next.
 |---|---|
 | #1 | Confirm the product name, domain and trademark. |
 | #18, #19 | Code-signing certificates: an Apple Developer ID for macOS, and a Windows certificate. Unsigned builds work, but show OS warnings. |
-| #26 | Decided in [ADR 0002](adr/0002-free-and-paid.md), except the price and the payment provider. The checkout link (#37) and licence issuing (#28) wait for the provider. |
+| #26 | Decided in [ADR 0002](adr/0002-free-and-paid.md), except the price and the payment provider. Once they are chosen, set `price` and `checkoutUrl` in `apps/website/src/config/pricing.json`; until then the pricing page says "Coming soon". Licence issuing (#28) also waits for the provider. |
 | #37 | Hosting the website: an Azure account for Azure Static Web Apps, its deployment token as a repository secret, and the domain from #1. |
 | — | release-please can't open its release PR yet. Turn on *Settings → Actions → Allow GitHub Actions to create and approve pull requests*, or add a `RELEASE_PLEASE_TOKEN` secret. |
 

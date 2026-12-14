@@ -1,0 +1,81 @@
+---
+// What's free and what's paid, as decided in docs/adr/0002-free-and-paid.md.
+// The price and the checkout link come from src/config/pricing.json.
+import Base from "../layouts/Base.astro";
+import raw from "../config/pricing.json";
+import { formatPrice, readPricing } from "../lib/pricing";
+
+const pricing = readPricing(raw);
+const price = pricing.price === null ? undefined : formatPrice(pricing.price, pricing.currency);
+
+const free = [
+  "Every engine: PostgreSQL, MySQL and MariaDB, SQLite, SQL Server, Oracle, MongoDB, Redis, Cassandra and DynamoDB",
+  "Browsing tables, collections and keys, with filters and sorting",
+  "Reading, adding, changing and deleting rows, documents and keys",
+  "The query editor, with history and Cancel",
+  "SSH tunnels, read-only connections and colour tags",
+  "Everything, with no limits, on databases on your own computer",
+];
+
+const paid = [
+  "Creating databases, schemas, tables, views, indexes and other objects",
+  "Schema compare and migration scripts",
+  "ER diagrams",
+  "The import and export wizards",
+  "The saved-query library",
+  "AI query assistance",
+  "Replication, backup and restore, and user management, as they arrive",
+];
+---
+
+<Base title="Pricing" description="Tessera is free. A one-time licence adds advanced features for remote databases.">
+  <h1>Pricing</h1>
+  <p class="muted" style="max-width: 44rem;">
+    Tessera is free and open source. A one-time licence unlocks the advanced features on remote and cloud
+    databases. On a database on your own computer, everything is free.
+  </p>
+
+  <div class="grid" style="margin-top: 2rem; align-items: start;">
+    <div class="card">
+      <h2 style="margin-top: 0;">Free</h2>
+      <p style="font-size: 2rem; font-weight: 700; margin: 0.25rem 0 1rem;">{formatPrice(0, pricing.currency)}</p>
+      <ul>
+        {free.map((item) => <li>{item}</li>)}
+      </ul>
+      <p><a class="button secondary" href="/download">Download</a></p>
+    </div>
+
+    <div class="card" style="border-color: var(--accent);">
+      <h2 style="margin-top: 0;">Licence</h2>
+      <p style="font-size: 2rem; font-weight: 700; margin: 0.25rem 0 0;">{price ?? "Coming soon"}</p>
+      <p class="muted" style="margin-top: 0.25rem;">Pay once. Every future version included.</p>
+      <p>Everything in Free, and on remote and cloud databases:</p>
+      <ul>
+        {paid.map((item) => <li>{item}</li>)}
+      </ul>
+      <p>
+        {
+          pricing.checkoutUrl && price ? (
+            <a class="button primary" href={pricing.checkoutUrl}>
+              Buy a licence
+            </a>
+          ) : (
+            <span class="muted">Licences go on sale soon.</span>
+          )
+        }
+      </p>
+    </div>
+  </div>
+
+  <h2 style="margin-top: 3rem;">Questions</h2>
+  <h3>What counts as a database on my own computer?</h3>
+  <p>
+    A SQLite file, or a server Tessera reaches at <code>localhost</code>, <code>127.0.0.1</code> or
+    <code>::1</code> without an SSH tunnel, such as a local PostgreSQL install, a Docker container or DynamoDB
+    Local. Everything else, including databases on your local network, counts as remote.
+  </p>
+  <h3>Does the licence expire?</h3>
+  <p>No. You pay once, and it keeps working in every future version of Tessera.</p>
+  <h3>Do I need to be online to use it?</h3>
+  <p>No. The licence is a file Tessera checks on your computer, without contacting any server.</p>
+</Base>

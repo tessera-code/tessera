@@ -6,8 +6,10 @@ description: Common questions about Tessera.
 
 ## Is Tessera free?
 
-Yes. Tessera is open source under the Apache-2.0 licence, and everything described in these docs is
-free to use.
+Yes. Tessera is open source under the Apache-2.0 licence. Everything is free on databases on your own
+computer, and on remote databases reading and editing data is free. A one-time licence adds the advanced
+features for remote databases, such as creating tables, schema compare and ER diagrams. See
+[Pricing](/pricing).
 
 ## Where are my passwords kept?
 
