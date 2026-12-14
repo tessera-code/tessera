@@ -17,6 +17,7 @@ const api: TesseraBridge = {
     status: () => ipcRenderer.invoke(IpcChannel.licenceStatus),
     install: (text) => ipcRenderer.invoke(IpcChannel.licenceInstall, text),
     remove: () => ipcRenderer.invoke(IpcChannel.licenceRemove),
+    requirePaid: (connectionId, feature) => ipcRenderer.invoke(IpcChannel.licenceRequirePaid, connectionId, feature),
   },
   connections: {
     list: () => ipcRenderer.invoke(IpcChannel.connectionsList),

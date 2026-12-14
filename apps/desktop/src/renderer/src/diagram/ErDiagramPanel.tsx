@@ -47,6 +47,7 @@ export function ErDiagramPanel({
     setLoad({ state: "loading", done: 0, total: null });
     (async () => {
       try {
+        await api.licence.requirePaid(connection.id, "er-diagrams");
         const path = JSON.parse(targetKey) as string[];
         const listed = await api.db.listNamespaces(connection.id, path.length > 0 ? { path, kind: target.kind } : undefined);
         const tables: ObjectRef[] = listed.filter((n) => n.kind === "table").map((n) => ({ path: n.path, kind: n.kind }));

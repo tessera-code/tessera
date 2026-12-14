@@ -8,7 +8,7 @@ import { formatOf, openFile, type RawRow } from "./read-file";
 import { cellKind, columnKind, convertCell, displayCell, ValueProblem, type Cell } from "./values";
 
 export interface ImportServiceOptions {
-  sessions: Pick<SessionManager, "insert" | "createTable">;
+  sessions: Pick<SessionManager, "insert" | "createTable" | "requirePaid">;
   /** Asks the user for a file to import; null when they cancel. */
   chooseFile: () => Promise<string | null>;
   /** Sends progress to the UI. */
@@ -121,6 +121,8 @@ export class ImportService {
     this.running.set(requestId, controller);
     const started = performance.now();
     try {
+      await this.options.sessions.requirePaid(connectionId, "Importing files");
+      throwIfCancelled(controller.signal);
       let target: ObjectRef;
       if (destination.kind === "new") {
         const columns = request.columns.map((c) => ({ name: c.target, type: c.type ?? "" }));

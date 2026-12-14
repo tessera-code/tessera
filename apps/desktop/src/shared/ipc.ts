@@ -53,6 +53,11 @@ export interface TesseraApi {
     install(text: string): Promise<LicenceStatus>;
     /** Forgets the licence on this computer. */
     remove(): Promise<LicenceStatus>;
+    /**
+     * For paid features the UI builds itself, such as ER diagrams: fails with
+     * `licence-required` unless the feature may be used on the connection.
+     */
+    requirePaid(connectionId: string, feature: PaidUiFeature): Promise<void>;
   };
   connections: {
     list(): Promise<ConnectionList>;
@@ -192,6 +197,9 @@ export type LicenceStatus =
   | { state: "none" }
   | { state: "valid"; id: string; email: string; name?: string; issuedAt: string }
   | { state: "invalid"; message: string };
+
+/** Paid features drawn by the UI rather than run in main; see `licence.requirePaid`. */
+export type PaidUiFeature = "er-diagrams";
 
 /** Stable: normal releases. Beta: also GitHub pre-releases. */
 export type UpdateChannel = "stable" | "beta";
@@ -380,7 +388,7 @@ export type ExportSource =
    */
   | { kind: "query"; connectionId: string; text: string }
   /** Rows the UI already has, such as a query result as shown. */
-  | { kind: "rows"; fields: FieldInfo[]; records: DataRecord[] };
+  | { kind: "rows"; connectionId: string; fields: FieldInfo[]; records: DataRecord[] };
 
 /** Excel workbooks: one sheet, or more when there are more rows than a sheet holds. */
 export interface XlsxOptions {
@@ -585,6 +593,7 @@ export const IpcChannel = {
   licenceStatus: "licence:status",
   licenceInstall: "licence:install",
   licenceRemove: "licence:remove",
+  licenceRequirePaid: "licence:require-paid",
   // Main → UI events.
   eventUpdateStatus: "event:update-status",
   eventShowUpdates: "event:show-updates",

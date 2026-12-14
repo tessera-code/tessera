@@ -26,6 +26,7 @@ import {
 } from "@tessera/core";
 import type { ApplyChangesResult, ChangeFailure, ConnectionTestResult, SchemaComparison, SchemaLocation, SessionInfo } from "../../shared/ipc";
 import type { AdapterRegistry } from "../adapters/registry";
+import type { Entitlements } from "../licence/entitlements";
 import { normalizeError, toIpcError } from "../errors";
 import { buildComparison } from "./schema-compare";
 
@@ -53,6 +54,8 @@ export interface SessionManagerOptions {
   connectTimeoutMs?: number;
   /** For connections with SSH settings. */
   tunnels?: TunnelOpener;
+  /** What needs a licence (ADR 0002). Without it, nothing does. */
+  entitlements?: Pick<Entitlements, "require">;
 }
 
 interface Session {
@@ -83,6 +86,17 @@ export class SessionManager {
   async open(connectionId: string, secret?: string, sshSecret?: string): Promise<SessionInfo> {
     const session = this.sessions.get(connectionId) ?? (await this.openOnce(connectionId, secret, sshSecret));
     return describeSession(session);
+  }
+
+  /**
+   * Throws `licence-required` unless paid functionality may be used on the connection:
+   * it's on this computer, or there's a licence (see Entitlements). `what` names the
+   * feature as a sentence start, e.g. "Schema compare".
+   */
+  async requirePaid(connectionId: string, what: string): Promise<void> {
+    if (!this.options.entitlements) return;
+    const config = this.sessions.get(connectionId)?.config ?? (await this.options.connections.getConnectionWithSecret(connectionId)).config;
+    this.options.entitlements.require(config, what);
   }
 
   isOpen(connectionId: string): boolean {
@@ -151,7 +165,8 @@ export class SessionManager {
   }
 
   /** Makes an empty table for an import (see `DatabaseAdapter.createTable`). */
-  createTable(connectionId: string, parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+  async createTable(connectionId: string, parent: ObjectRef, name: string, columns: NewColumn[]): Promise<ObjectRef> {
+    await this.requirePaid(connectionId, "Creating tables");
     return this.call(
       connectionId,
       (a) => {
@@ -264,6 +279,8 @@ export class SessionManager {
    * makes the script that turns `target` into `source`. Runs nothing.
    */
   async compareSchemas(source: SchemaLocation, target: SchemaLocation): Promise<SchemaComparison> {
+    await this.requirePaid(source.connectionId, "Schema compare");
+    await this.requirePaid(target.connectionId, "Schema compare");
     const sourceEngine = this.sessions.get(source.connectionId)?.config.engine;
     const targetEngine = this.sessions.get(target.connectionId)?.config.engine;
     if (sourceEngine && targetEngine && sourceEngine !== targetEngine) {

@@ -77,10 +77,15 @@ describe("Entitlements", () => {
 
   it("allows paid functionality locally, or anywhere with a licence", () => {
     let licensed = false;
-    const entitlements = new Entitlements({ isLicensed: () => licensed }, () => factory);
+    const entitlements = new Entitlements({ isLicensed: () => licensed }, () => factory, true);
     expect(() => entitlements.require(config("localhost"), "Schema compare")).not.toThrow();
     expect(() => entitlements.require(config("db.example.com"), "Schema compare")).toThrow(/Schema compare on remote databases needs a Tessera licence/);
     licensed = true;
     expect(() => entitlements.require(config("db.example.com"), "Schema compare")).not.toThrow();
+  });
+
+  it("locks nothing until licences are on sale", () => {
+    const entitlements = new Entitlements({ isLicensed: () => false }, () => factory, false);
+    expect(entitlements.allows(config("db.example.com", true))).toBe(true);
   });
 });

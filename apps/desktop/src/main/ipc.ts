@@ -88,6 +88,10 @@ export function registerIpc({ connections, sessions, registry, updates, knownHos
   handle(IpcChannel.licenceStatus, [], () => licence.status());
   handle(IpcChannel.licenceInstall, [licenceTextSchema], (text) => licence.install(text));
   handle(IpcChannel.licenceRemove, [], () => licence.remove());
+  const paidUiFeatures = { "er-diagrams": "ER diagrams" } as const;
+  handle(IpcChannel.licenceRequirePaid, [id, z.enum(Object.keys(paidUiFeatures) as [keyof typeof paidUiFeatures])], (connectionId, feature) =>
+    sessions.requirePaid(connectionId, paidUiFeatures[feature]),
+  );
 
   // Connections. Deleting one, or changing how it connects, closes its open
   // session, so the next open uses the new settings. Renaming doesn't.

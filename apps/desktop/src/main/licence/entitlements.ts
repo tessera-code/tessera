@@ -17,11 +17,13 @@ export class Entitlements {
   constructor(
     private readonly licence: { isLicensed(): boolean },
     private readonly factoryOf: (config: ConnectionConfig) => Pick<AdapterFactory, "isLocal">,
+    /** Whether anything is locked at all (`LICENCES_ON_SALE`); when false, everything is allowed. */
+    private readonly enforced: boolean,
   ) {}
 
-  /** Whether `config` may use paid functionality: it's local, or there's a licence. */
+  /** Whether `config` may use paid functionality: nothing is locked yet, it's local, or there's a licence. */
   allows(config: ConnectionConfig): boolean {
-    return this.licence.isLicensed() || isLocalConnection(config, this.factoryOf(config));
+    return !this.enforced || this.licence.isLicensed() || isLocalConnection(config, this.factoryOf(config));
   }
 
   /**

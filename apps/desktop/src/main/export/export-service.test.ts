@@ -148,12 +148,12 @@ describe("ExportService", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
-  it("exports rows the UI already has, without a connection", async () => {
+  it("exports rows the UI already has, without reading the database again", async () => {
     const { exports } = await setup();
     const fields = [{ name: "n", type: "int", nullable: false, isPrimaryKey: false }];
     const result = await exports.start({
       requestId: crypto.randomUUID(),
-      source: { kind: "rows", fields, records: [{ n: 1 }, { n: 2 }] },
+      source: { kind: "rows", connectionId: ID, fields, records: [{ n: 1 }, { n: 2 }] },
       options: { format: "csv", csv: { ...options, header: false } },
       fileName: "r.csv",
     });

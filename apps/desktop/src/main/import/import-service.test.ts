@@ -21,13 +21,16 @@ afterEach(async () => {
 });
 
 /** A fake session manager that records what the import did. */
-function fakeSessions(failOnInsert?: (records: DataRecord[], call: number) => Error | undefined) {
+function fakeSessions(failOnInsert?: (records: DataRecord[], call: number) => Error | undefined, licensed = true) {
   const inserted: DataRecord[][] = [];
   const created: { parent: ObjectRef; name: string; columns: NewColumn[] }[] = [];
   return {
     inserted,
     created,
     sessions: {
+      async requirePaid(_connectionId: string, what: string) {
+        if (!licensed) throw new TesseraError("licence-required", `${what} on remote databases needs a Tessera licence.`);
+      },
       async insert(_connectionId: string, _target: ObjectRef, records: DataRecord[]) {
         const failure = failOnInsert?.(records, inserted.length);
         if (failure) throw failure;
@@ -175,6 +178,14 @@ describe("ImportService imports", () => {
     expect(fake.inserted).toHaveLength(1);
     expect(fake.inserted[0]![0]).toEqual({ id: 1, name: "name 1", score: 1.5, at: "2024-01-01 10:00:00" });
     expect(progress.at(-1)).toMatchObject({ requestId: REQUEST, rows: 5, totalBytes: preview.size, bytes: preview.size });
+  });
+
+  it("needs a licence on remote databases, and then touches nothing", async () => {
+    const fake = fakeSessions(undefined, false);
+    const { imports, preview } = await service("p.csv", "id\n1\n", { sessions: fake.sessions });
+    await expect(imports.start(request(preview))).rejects.toThrow(/Importing files on remote databases needs a Tessera licence/);
+    expect(fake.created).toEqual([]);
+    expect(fake.inserted).toEqual([]);
   });
 
   it("imports chosen columns into an existing table, under their names there", async () => {
