@@ -1,6 +1,6 @@
 # Project status
 
-Updated 14 December 2026, with the first part of licence checks (#27). The issue-by-issue plan is the
+Updated 14 December 2026, with the licence checks for paid features (#27). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -72,10 +72,12 @@ things stand and what's next.
   - Done: the `@tessera/licensing` package (signing and offline checking), Settings → Licence
     to enter a licence key, and the rule for which connections are on this computer (each
     adapter's `isLocal`; anything through an SSH tunnel is remote).
-  - Next: lock the paid features on remote databases, then make the query editor recognise
-    statements that create objects or manage users.
-  - No licence can be valid yet: the app trusts no signing key until the licence service
-    (#28) has one (`packages/licensing/src/keys.ts`).
+  - Done: schema compare, ER diagrams, import, export and creating tables check for a
+    licence on remote databases (`SessionManager.requirePaid`).
+  - **The locks are off** (`LICENCES_ON_SALE = false` in `packages/licensing/src/keys.ts`):
+    nothing can be bought yet, and no licence can be valid until the licence service (#28) has
+    a signing key. Add its public key there and set the flag to true together.
+  - Next: make the query editor recognise statements that create objects or manage users.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #34 AI query assistance.

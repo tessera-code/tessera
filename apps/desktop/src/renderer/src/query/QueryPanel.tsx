@@ -224,6 +224,7 @@ export function QueryPanel({
               {current && current.fields.length > 0 ? (
                 <ResultGrid
                   key={`${run.result.durationMs}-${activeResult}`}
+                  connectionId={connection.id}
                   result={current}
                   exportAll={streamsAll ? { kind: "query", connectionId: connection.id, text: run.text } : undefined}
                   whyNotAll={whyNotAll}

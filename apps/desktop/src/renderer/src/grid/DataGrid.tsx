@@ -199,11 +199,14 @@ export function DataGrid({
  * cap; without it, `whyNotAll` says why only the rows shown can be exported.
  */
 export function ResultGrid({
+  connectionId,
   result,
   exportAll,
   whyNotAll,
   onNotice,
 }: {
+  /** The connection the result came from. */
+  connectionId: string;
   result: StatementResult;
   exportAll?: ExportSource | undefined;
   whyNotAll?: string | undefined;
@@ -223,7 +226,7 @@ export function ResultGrid({
       const asShown: ExportChoice = {
         label: `Rows shown (${shown})`,
         description: result.truncated ? (whyNotAll ?? "The rows the query editor kept; the query returned more.") : undefined,
-        source: { kind: "rows", fields: result.fields, records: rows },
+        source: { kind: "rows", connectionId, fields: result.fields, records: rows },
       };
       if (!result.truncated || !exportAll) return [asShown];
       return [{ label: "All rows", description: "Runs the query again on a connection of its own and writes every row it returns.", source: exportAll }, asShown];

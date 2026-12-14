@@ -5,6 +5,8 @@ import { ConnectionService } from "./connections/connection-service";
 import { ExportService } from "./export/export-service";
 import { chooseExportDestination, chooseImportFile } from "./files";
 import { ImportService } from "./import/import-service";
+import { LICENCES_ON_SALE } from "@tessera/licensing";
+import { Entitlements } from "./licence/entitlements";
 import { LicenceService } from "./licence/licence-service";
 import { registerIpc } from "./ipc";
 import { SessionManager } from "./sessions/session-manager";
@@ -137,7 +139,8 @@ void app.whenReady().then(async () => {
   }
 
   const registry = createRegistry({ dev: !app.isPackaged });
-  const sessions = new SessionManager({ registry, connections, tunnels: sshTunnels(knownHosts) });
+  const entitlements = new Entitlements(licence, (config) => registry.get(config.engine), LICENCES_ON_SALE);
+  const sessions = new SessionManager({ registry, connections, tunnels: sshTunnels(knownHosts), entitlements });
   const updates = createUpdates(settings);
   const exports = new ExportService({
     sessions,

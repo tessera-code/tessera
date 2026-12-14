@@ -122,7 +122,7 @@ export const exportRequestSchema = z.strictObject({
     z.strictObject({ kind: z.literal("table"), connectionId: connectionIdSchema, target: objectRefSchema, filters: filtersSchema.optional(), sort: sortSchema.optional() }),
     z.strictObject({ kind: z.literal("query"), connectionId: connectionIdSchema, text: queryTextSchema }),
     // A query result as shown: at most what runQuery keeps (10,000 rows), with room to spare.
-    z.strictObject({ kind: z.literal("rows"), fields: z.array(fieldInfoSchema).max(10_000), records: z.array(recordSchema).max(100_000) }),
+    z.strictObject({ kind: z.literal("rows"), connectionId: connectionIdSchema, fields: z.array(fieldInfoSchema).max(10_000), records: z.array(recordSchema).max(100_000) }),
   ]),
   options: z.discriminatedUnion("format", [
     z.strictObject({

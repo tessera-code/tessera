@@ -6,7 +6,7 @@ import { checkSqlOptions, jsonFormat, sqlFormat } from "./formats";
 import { writeCsv, writeText, writeXlsx, type WriteOptions, type WriteResult } from "./write-file";
 
 export interface ExportServiceOptions {
-  sessions: Pick<SessionManager, "stream" | "cancel">;
+  sessions: Pick<SessionManager, "stream" | "cancel" | "requirePaid">;
   /** Asks the user where to save; null when they cancel. */
   chooseDestination: (fileName: string) => Promise<string | null>;
   /** Sends progress to the UI. */
@@ -39,6 +39,8 @@ export class ExportService {
     const controller = new AbortController();
     this.running.set(requestId, controller);
     try {
+      await this.options.sessions.requirePaid(request.source.connectionId, "Exporting");
+      throwIfCancelled(controller.signal);
       const path = await this.options.chooseDestination(safeFileName(request.fileName, extension(options)));
       if (!path) return null;
       throwIfCancelled(controller.signal);

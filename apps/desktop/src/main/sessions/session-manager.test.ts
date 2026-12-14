@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import memoryAdapter, { MemoryAdapter } from "@tessera/adapter-memory";
 import { analyzeSql, TesseraError, type ConnectionConfig, type ObjectRef } from "@tessera/core";
 import { AdapterRegistry } from "../adapters/registry";
+import { Entitlements } from "../licence/entitlements";
 import { checkQuery, SessionManager, type ConnectionLookup } from "./session-manager";
 
 const ID = "6f1c2c7e-8d1b-4f6a-9b0e-2a7c1d3e4f5a";
@@ -24,6 +25,22 @@ function setup({ saved = config(), secret, connectTimeoutMs }: { saved?: Connect
 }
 
 describe("SessionManager", () => {
+  it("refuses paid features on a remote database without a licence, before touching it", async () => {
+    const lookup: ConnectionLookup = { getConnectionWithSecret: async () => ({ config: config() }) };
+    const registry = new AdapterRegistry().register(memoryAdapter);
+    const remote = () => ({ isLocal: () => false });
+    const make = (licensed: boolean) =>
+      new SessionManager({ registry, connections: lookup, entitlements: new Entitlements({ isLicensed: () => licensed }, remote, true) });
+    const demo: ObjectRef = { path: ["demo"], kind: "database" };
+
+    const locked = make(false);
+    await expect(locked.createTable(ID, demo, "t", [])).rejects.toMatchObject({ code: "licence-required", message: expect.stringMatching(/^Creating tables on remote/) });
+    await expect(locked.compareSchemas({ connectionId: ID, schema: demo }, { connectionId: ID, schema: demo })).rejects.toMatchObject({ code: "licence-required" });
+    expect(locked.isOpen(ID)).toBe(false);
+
+    await expect(make(true).requirePaid(ID, "Schema compare")).resolves.toBeUndefined();
+  });
+
   it("opens a session and routes calls to its adapter", async () => {
     const { sessions } = setup();
     const info = await sessions.open(ID);

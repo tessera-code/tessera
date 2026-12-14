@@ -7,3 +7,10 @@ import type { TrustedKey } from "./licence.js";
  * licences already sold keep working after a key change.
  */
 export const TRUSTED_KEYS: readonly TrustedKey[] = [];
+
+/**
+ * Whether paid functionality is locked on remote databases without a licence. Off until
+ * licences can be bought (#28): locking earlier would take features away with no way to get
+ * them back. Turn it on together with adding the first key above.
+ */
+export const LICENCES_ON_SALE = false;
