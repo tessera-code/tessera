@@ -1,6 +1,6 @@
 # Project status
 
-Updated 14 December 2026, with licence checks for queries (#27). The issue-by-issue plan is the
+Updated 15 December 2026, with the licence service (#28). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -62,7 +62,7 @@ things stand and what's next.
 |---|---|
 | #1 | Confirm the product name, domain and trademark. |
 | #18, #19 | Code-signing certificates: an Apple Developer ID for macOS, and a Windows certificate. Unsigned builds work, but show OS warnings. |
-| #26 | Decided in [ADR 0002](adr/0002-free-and-paid.md), except the price and the payment provider. Once they are chosen, set `price` and `checkoutUrl` in `apps/website/src/config/pricing.json`; until then the pricing page says "Coming soon". Licence issuing (#28) also waits for the provider. |
+| #26 | Decided in [ADR 0002](adr/0002-free-and-paid.md) and [ADR 0003](adr/0003-licence-service.md) (Polar sells the licence). Set `price` and `checkoutUrl` in `apps/website/src/config/pricing.json` once the Polar product exists; until then the pricing page says "Coming soon". |
 | #37 | Hosting the website: an Azure account for Azure Static Web Apps, its deployment token as a repository secret, and the domain from #1. |
 | — | release-please can't open its release PR yet. Turn on *Settings → Actions → Allow GitHub Actions to create and approve pull requests*, or add a `RELEASE_PLEASE_TOKEN` secret. |
 
@@ -81,6 +81,11 @@ things stand and what's next.
     user and permission changes (GRANT, REVOKE, CREATE/ALTER/DROP USER or ROLE …), BACKUP and
     RESTORE, and replication commands, in SQL, CQL, MongoDB shell and Redis commands. Dynamic
     SQL inside strings (EXECUTE IMMEDIATE, EXEC('…')) isn't seen.
+- **#28 Licence service, part 1 done:** `apps/licence-service` signs a licence when Polar
+  reports a paid order, emails it through Resend, gives the thank-you page its key and re-sends
+  lost keys ([ADR 0003](adr/0003-licence-service.md)). Still to do: the thank-you and lost-key
+  pages on the website, running the service on Azure with the website (#37), and the setup in
+  Polar and Resend, with the signing key, described in `apps/licence-service/README.md`.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #34 AI query assistance.

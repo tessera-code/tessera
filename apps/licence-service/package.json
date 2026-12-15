@@ -1,0 +1,20 @@
+{
+  "name": "@tessera/licence-service",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Turns a Polar purchase into a signed Tessera licence key and emails it to the buyer.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "keygen": "node scripts/keygen.mjs"
+  },
+  "dependencies": {
+    "@tessera/licensing": "workspace:*"
+  }
+}

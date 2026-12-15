@@ -21,6 +21,7 @@ apps/
     src/renderer/     React + Tailwind UI
     src/shared/       IPC channel names and payload types shared by main, preload and UI
   website/            Public website (Astro): landing page, downloads, docs
+  licence-service/    Turns a Polar purchase into a signed licence key and emails it
 packages/
   core/               Shared types and the DatabaseAdapter contract
   adapters/<engine>/  One package per database, depending only on core
