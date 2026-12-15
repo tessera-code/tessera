@@ -42,6 +42,7 @@ import {
   type WriteResult,
 } from "@tessera/core";
 import { changeStatements, inlineSql, prepareValue } from "./changes.js";
+import { checkout, type Checkout } from "./checkout.js";
 import { mapPgError, type ErrorContext } from "./errors.js";
 import { migrationScript, objectDdl } from "./migration.js";
 import { readSchema } from "./schema.js";
@@ -396,12 +397,13 @@ export class PostgresAdapter implements DatabaseAdapter {
     throwIfCancelled(signal);
     const database = source.kind === "read" ? splitTable(source.target)[0] : state.settings.database;
     const ctx = this.context(state, source.kind === "read" ? "read" : "query", database);
-    let client: PoolClient;
+    let loan: Checkout;
     try {
-      client = await this.poolFor(state, database).connect();
+      loan = await checkout(this.poolFor(state, database));
     } catch (err) {
       throw mapPgError(err, ctx);
     }
+    const { client } = loan;
     let cancelled = false;
     const onAbort = () => {
       cancelled = true;
@@ -447,7 +449,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     } finally {
       signal?.removeEventListener("abort", onAbort);
       // A connection left mid-statement can't be reused.
-      client.release(!finished);
+      loan.release(!finished);
     }
   }
 
@@ -486,12 +488,13 @@ export class PostgresAdapter implements DatabaseAdapter {
   ): Promise<T> {
     throwIfCancelled(signal);
     const ctx = this.context(state, operation, database);
-    let client: PoolClient;
+    let loan: Checkout;
     try {
-      client = await this.poolFor(state, database).connect();
+      loan = await checkout(this.poolFor(state, database));
     } catch (err) {
       throw mapPgError(err, ctx);
     }
+    const { client } = loan;
     let cancelled = false;
     const onAbort = () => {
       cancelled = true;
@@ -506,7 +509,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     } finally {
       signal?.removeEventListener("abort", onAbort);
       // A connection whose statement was cancelled may be mid-protocol; don't reuse it.
-      client.release(cancelled);
+      loan.release(cancelled);
     }
   }
 
@@ -570,6 +573,8 @@ async function cancelBackend(state: State, client: Queryable): Promise<void> {
   const pid = (client as unknown as { processID?: number }).processID;
   if (!pid) return;
   const canceller = new pg.Client(poolConfig(state.settings, state.secret, state.settings.database));
+  // A dropped connection must not become an uncaught exception.
+  canceller.on("error", () => undefined);
   try {
     await canceller.connect();
     await canceller.query("SELECT pg_cancel_backend($1)", [pid]);
