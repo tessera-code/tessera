@@ -1,0 +1,50 @@
+---
+// The "lost my key" form: the licence service emails the keys bought with an address to it.
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Lost your licence key?" description="Have your Tessera licence key emailed to you again.">
+  <h1>Lost your licence key?</h1>
+  <p class="muted" style="max-width: 40rem;">
+    Enter the email address you bought Tessera with. We'll send every licence key bought with it to that
+    address.
+  </p>
+
+  <form id="resend" novalidate>
+    <div class="form-row">
+      <label for="email" class="visually-hidden">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" />
+      <button type="submit" class="button primary" id="send">Send my key</button>
+    </div>
+  </form>
+  <p id="result" role="status" style="max-width: 40rem;"></p>
+
+  <p class="muted" style="max-width: 40rem;">
+    The email can take a few minutes; check your spam folder too. A key is sent again at most once a day. A
+    refunded licence isn't sent again.
+  </p>
+</Base>
+
+<script>
+  import { requestResend } from "../lib/licence-api";
+
+  const form = document.getElementById("resend") as HTMLFormElement;
+  const input = document.getElementById("email") as HTMLInputElement;
+  const button = document.getElementById("send") as HTMLButtonElement;
+  const result = document.getElementById("result")!;
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!input.value.trim()) {
+      result.textContent = "Enter the email address you bought Tessera with.";
+      return;
+    }
+    button.disabled = true;
+    result.textContent = "Sending…";
+    const answer = await requestResend(input.value);
+    result.textContent = answer.ok
+      ? `If ${input.value.trim()} bought a Tessera licence, its key is on its way there now.`
+      : answer.message;
+    button.disabled = false;
+  });
+</script>

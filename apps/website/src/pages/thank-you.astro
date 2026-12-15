@@ -1,0 +1,81 @@
+---
+// Polar sends buyers here after paying: /thank-you?checkout_id=…
+// A script asks the licence service for the key and shows it. The key is also emailed.
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Thank you" description="Your Tessera licence key." noindex>
+  <h1>Thank you for buying Tessera</h1>
+
+  <div id="waiting">
+    <p>Getting your licence key… This takes a few seconds.</p>
+  </div>
+
+  <div id="ready" hidden>
+    <p>Your licence key, also emailed to <strong id="email"></strong>:</p>
+    <textarea id="key" class="licence-key" readonly aria-label="Licence key"></textarea>
+    <p><button type="button" class="button primary" id="copy">Copy key</button> <span class="muted" id="copied" role="status"></span></p>
+    <h2>Use it</h2>
+    <ol>
+      <li>Open Tessera. If you don't have it yet, <a href="/download">download it</a>.</li>
+      <li>Open <strong>Settings → Licence</strong> and paste the key.</li>
+    </ol>
+    <p class="muted">The key works offline, on all your computers, and never expires. Keep the email.</p>
+  </div>
+
+  <div id="later" hidden>
+    <p>
+      Your payment is going through. Your licence key will arrive by email in the next few minutes. If it
+      hasn't arrived after ten minutes, check your spam folder, then <a href="/lost-key">have it sent again</a>.
+    </p>
+  </div>
+
+  <div id="failed" hidden>
+    <p><span id="error"></span></p>
+    <p>
+      Your key is also sent by email. If it doesn't arrive, <a href="/lost-key">have it sent again</a>.
+    </p>
+  </div>
+</Base>
+
+<script>
+  import { checkoutIdFrom, claimLicence } from "../lib/licence-api";
+
+  const show = (id: string) => {
+    for (const section of ["waiting", "ready", "later", "failed"]) document.getElementById(section)!.hidden = section !== id;
+  };
+
+  async function load(): Promise<void> {
+    const checkoutId = checkoutIdFrom(location.search);
+    if (!checkoutId) {
+      document.getElementById("error")!.textContent = "This page needs the link from the checkout, so it can't show your key here.";
+      show("failed");
+      return;
+    }
+    const result = await claimLicence(checkoutId);
+    if (result.status === "ready") {
+      document.getElementById("email")!.textContent = result.email;
+      (document.getElementById("key") as HTMLTextAreaElement).value = result.key;
+      show("ready");
+    } else if (result.status === "pending") {
+      show("later");
+    } else {
+      document.getElementById("error")!.textContent = result.message;
+      show("failed");
+    }
+  }
+
+  document.getElementById("copy")!.addEventListener("click", async () => {
+    const box = document.getElementById("key") as HTMLTextAreaElement;
+    const status = document.getElementById("copied")!;
+    try {
+      await navigator.clipboard.writeText(box.value);
+      status.textContent = "Copied.";
+    } catch {
+      box.select();
+      status.textContent = "Press Ctrl+C (or ⌘C) to copy.";
+    }
+  });
+
+  void load();
+</script>

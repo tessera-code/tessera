@@ -11,6 +11,12 @@ computer, and on remote databases reading and editing data is free. A one-time l
 features for remote databases, such as creating tables, schema compare and ER diagrams. See
 [Pricing](/pricing).
 
+## I lost my licence key
+
+The key was emailed to the address you bought it with. If you can't find that email, enter the address on
+the [lost key page](/lost-key) and the key is sent to it again. Your licence never expires and works on all
+your computers, so you can use the same key again.
+
 ## Where are my passwords kept?
 
 In your operating system's own secure storage: the Keychain on macOS, Windows' data protection (DPAPI) on
