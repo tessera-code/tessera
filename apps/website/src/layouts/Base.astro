@@ -5,9 +5,11 @@ import { REPO } from "../lib/release";
 interface Props {
   title: string;
   description?: string;
+  /** Keeps the page out of search results (pages only reached from a link, such as the thank-you page). */
+  noindex?: boolean;
 }
 
-const { title, description = "A desktop client for relational, document and key-value databases." } = Astro.props;
+const { title, description = "A desktop client for relational, document and key-value databases.", noindex = false } = Astro.props;
 const path = Astro.url.pathname.replace(/\/$/, "") || "/";
 const nav = [
   { href: "/download", label: "Download" },
@@ -24,6 +26,7 @@ const current = (href: string) => (path === href || (href !== "/" && path.starts
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>{title === "Tessera" ? title : `${title} · Tessera`}</title>
   </head>

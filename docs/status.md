@@ -81,11 +81,12 @@ things stand and what's next.
     user and permission changes (GRANT, REVOKE, CREATE/ALTER/DROP USER or ROLE …), BACKUP and
     RESTORE, and replication commands, in SQL, CQL, MongoDB shell and Redis commands. Dynamic
     SQL inside strings (EXECUTE IMMEDIATE, EXEC('…')) isn't seen.
-- **#28 Licence service, part 1 done:** `apps/licence-service` signs a licence when Polar
+- **#28 Licence service, parts 1 and 2 done:** `apps/licence-service` signs a licence when Polar
   reports a paid order, emails it through Resend, gives the thank-you page its key and re-sends
-  lost keys ([ADR 0003](adr/0003-licence-service.md)). Still to do: the thank-you and lost-key
-  pages on the website, running the service on Azure with the website (#37), and the setup in
-  Polar and Resend, with the signing key, described in `apps/licence-service/README.md`.
+  lost keys ([ADR 0003](adr/0003-licence-service.md)). The website has the pages that use it:
+  `/thank-you?checkout_id=…` shows the key after paying, and `/lost-key` has it emailed again.
+  Still to do: running the service on Azure with the website (#37), and the setup in Polar and
+  Resend, with the signing key, described in `apps/licence-service/README.md`.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #34 AI query assistance.
