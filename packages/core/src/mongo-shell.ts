@@ -1,4 +1,4 @@
-import type { StatementAnalysis } from "./adapter.js";
+import { PAID_STATEMENTS, type StatementAnalysis } from "./adapter.js";
 
 /**
  * Mongo shell (mongosh) commands such as `db.orders.find({ total: { $gt: 5 } }).sort({ _id: -1 })`,
@@ -555,6 +555,39 @@ function classify(st: ShellStatement): Omit<StatementAnalysis, "text"> {
 }
 
 /**
+ * Methods and commands (`db.runCommand({ name: … })`) that use paid functionality on remote
+ * databases (ADR 0002). Inserting into a collection that doesn't exist also creates it, but
+ * that's adding data, which is free.
+ */
+const MONGO_PAID: Record<string, string> = {
+  ...Object.fromEntries(
+    ["createCollection", "createView", "create", "createIndex", "createIndexes", "ensureIndex", "createSearchIndex", "createSearchIndexes"].map((m) => [m, PAID_STATEMENTS.objects]),
+  ),
+  ...Object.fromEntries(
+    [
+      "createUser",
+      "updateUser",
+      "dropUser",
+      "dropAllUsers",
+      "dropAllUsersFromDatabase",
+      "changeUserPassword",
+      "grantRolesToUser",
+      "revokeRolesFromUser",
+      "createRole",
+      "updateRole",
+      "dropRole",
+      "dropAllRoles",
+      "dropAllRolesFromDatabase",
+      "grantPrivilegesToRole",
+      "revokePrivilegesFromRole",
+      "grantRolesToRole",
+      "revokeRolesFromRole",
+    ].map((m) => [m, PAID_STATEMENTS.users]),
+  ),
+  ...Object.fromEntries(["replSetInitiate", "replSetReconfig", "replSetStepDown", "replSetFreeze", "replSetSyncFrom"].map((m) => [m, PAID_STATEMENTS.replication])),
+};
+
+/**
  * Every statement, classified like `analyzeSql` does for SQL. A statement
  * that can't be parsed counts as a write, so read-only connections refuse it.
  */
@@ -563,7 +596,9 @@ export function analyzeMongoShell(text: string): StatementAnalysis[] {
     try {
       const [statement] = parseMongoShell(located.text);
       if (!statement) return { text: located.text, command: "?", kind: "write" as const };
-      return { text: located.text, ...classify(statement) };
+      const analysis: StatementAnalysis = { text: located.text, ...classify(statement) };
+      const paid = MONGO_PAID[analysis.command];
+      return paid ? { ...analysis, paid } : analysis;
     } catch {
       return { text: located.text, command: "?", kind: "write" as const };
     }

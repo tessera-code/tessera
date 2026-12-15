@@ -1,6 +1,6 @@
 # Project status
 
-Updated 14 December 2026, with the licence checks for paid features (#27). The issue-by-issue plan is the
+Updated 14 December 2026, with licence checks for queries (#27). The issue-by-issue plan is the
 [roadmap issue (#38)](https://github.com/tessera-code/tessera/issues/38); this page says where
 things stand and what's next.
 
@@ -68,7 +68,7 @@ things stand and what's next.
 
 ## Next up (Phase 3)
 
-- **#27 Licence checks, in progress:**
+- **#27 Licence checks, done:**
   - Done: the `@tessera/licensing` package (signing and offline checking), Settings → Licence
     to enter a licence key, and the rule for which connections are on this computer (each
     adapter's `isLocal`; anything through an SSH tunnel is remote).
@@ -77,7 +77,10 @@ things stand and what's next.
   - **The locks are off** (`LICENCES_ON_SALE = false` in `packages/licensing/src/keys.ts`):
     nothing can be bought yet, and no licence can be valid until the licence service (#28) has
     a signing key. Add its public key there and set the flag to true together.
-  - Next: make the query editor recognise statements that create objects or manage users.
+  - Done: the query editor recognises paid statements (`StatementAnalysis.paid`): CREATE,
+    user and permission changes (GRANT, REVOKE, CREATE/ALTER/DROP USER or ROLE …), BACKUP and
+    RESTORE, and replication commands, in SQL, CQL, MongoDB shell and Redis commands. Dynamic
+    SQL inside strings (EXECUTE IMMEDIATE, EXEC('…')) isn't seen.
 - **Can start without a licence check, adding the gating later with #27:**
   - #33 Saved-query library.
   - #34 AI query assistance.

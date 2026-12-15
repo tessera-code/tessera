@@ -1,4 +1,4 @@
-import type { StatementAnalysis } from "./adapter.js";
+import { PAID_STATEMENTS, type StatementAnalysis } from "./adapter.js";
 
 /**
  * Splits SQL into statements and classifies them, without a full parser:
@@ -343,11 +343,70 @@ function classify(tokens: Token[]): Pick<StatementAnalysis, "command" | "kind"> 
 /** Every statement in `sql`, classified. Comment-only input gives an empty list. */
 export function analyzeSql(sql: string, dialect: SqlDialect = {}): StatementAnalysis[] {
   return splitSql(sql, dialect).map(({ text, tokens }) => {
-    if (dialect.oracle) return analyzeOracle(text, tokens);
-    const { command, kind } = dialect.tsql ? classifyTsql(tokens) : classify(tokens);
-    const destructive = dialect.tsql ? tsqlDestructiveReason(tokens) : destructiveReason(tokens, command);
-    return destructive ? { text, command, kind, destructive } : { text, command, kind };
+    const analysis = analyzeOne(text, tokens, dialect);
+    const paid = paidReason(tokens, dialect.tsql === true);
+    return paid ? { ...analysis, paid } : analysis;
   });
+}
+
+function analyzeOne(text: string, tokens: Token[], dialect: SqlDialect): StatementAnalysis {
+  if (dialect.oracle) return analyzeOracle(text, tokens);
+  const { command, kind } = dialect.tsql ? classifyTsql(tokens) : classify(tokens);
+  const destructive = dialect.tsql ? tsqlDestructiveReason(tokens) : destructiveReason(tokens, command);
+  return destructive ? { text, command, kind, destructive } : { text, command, kind };
+}
+
+// --- Paid statements (ADR 0002) ---
+
+const USER_OBJECTS = new Set(["USER", "ROLE", "LOGIN", "GROUP"]);
+const REPLICAS = new Set(["SLAVE", "REPLICA", "GROUP_REPLICATION"]);
+
+/**
+ * The paid functionality a statement uses (see `StatementAnalysis.paid`): CREATE (users
+ * and roles count as user management), GRANT, REVOKE and other user and role changes,
+ * BACKUP and RESTORE, and replication commands. Changing or dropping other objects is free.
+ * Only the statement's first word counts, except in T-SQL, where a statement can hold
+ * several: there every word that starts one does. Dynamic SQL inside strings isn't seen.
+ */
+function paidReason(tokens: Token[], tsql: boolean): string | undefined {
+  const firstWord = tokens.findIndex((t) => t.type === "word");
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.type !== "word" || isClause(tokens, i)) continue;
+    if (tsql ? i !== firstWord && !startsTsqlStatement(tokens, i, t.depth) && !["REVOKE", "DENY", "BACKUP", "RESTORE"].includes(t.value) : i !== firstWord) continue;
+    const next = tokens.slice(i + 1).find((x) => x.type === "word")?.value ?? "";
+    switch (t.value) {
+      case "CREATE":
+        return USER_OBJECTS.has(next) ? PAID_STATEMENTS.users : PAID_STATEMENTS.objects;
+      case "GRANT":
+      case "REVOKE":
+      case "DENY":
+      case "REASSIGN":
+        return PAID_STATEMENTS.users;
+      case "ALTER":
+        if (USER_OBJECTS.has(next) || next === "DEFAULT") return PAID_STATEMENTS.users;
+        break;
+      case "DROP":
+      case "RENAME":
+        if (USER_OBJECTS.has(next)) return PAID_STATEMENTS.users;
+        break;
+      case "SET":
+        if (next === "PASSWORD") return PAID_STATEMENTS.users;
+        break;
+      case "BACKUP":
+      case "RESTORE":
+        return PAID_STATEMENTS.backup;
+      case "CHANGE":
+        if (next === "MASTER" || next === "REPLICATION") return PAID_STATEMENTS.replication;
+        break;
+      case "START":
+      case "STOP":
+      case "RESET":
+        if (REPLICAS.has(next)) return PAID_STATEMENTS.replication;
+        break;
+    }
+  }
+  return undefined;
 }
 
 // --- Oracle ---

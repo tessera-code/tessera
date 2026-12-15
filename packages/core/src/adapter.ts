@@ -198,7 +198,21 @@ export interface StatementAnalysis {
   kind: "read" | "write" | "control";
   /** Why it can destroy data, when it can (e.g. DELETE without WHERE). The user must confirm first. */
   destructive?: string;
+  /**
+   * The paid functionality it uses, when it does (ADR 0002), as a sentence start such as
+   * "Creating tables and other objects" (see `PAID_STATEMENTS`). Remote databases need a
+   * licence for it.
+   */
+  paid?: string;
 }
+
+/** What `StatementAnalysis.paid` names. */
+export const PAID_STATEMENTS = {
+  objects: "Creating tables and other objects",
+  users: "Managing users and permissions",
+  backup: "Backup and restore",
+  replication: "Replication",
+} as const;
 
 interface FieldBase {
   /** The key in `ConnectionConfig.options`. */
