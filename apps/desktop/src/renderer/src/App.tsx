@@ -8,6 +8,7 @@ import { ConnectionView } from "./connections/ConnectionView";
 import { DeleteDialog, HostKeyDialog, isHostKeyError, PasswordDialog } from "./connections/dialogs";
 import { changesConnection, toInput, toPatch, unsavedPassword, unsavedSshPassword, type FormState } from "./connections/form-model";
 import { Sidebar } from "./connections/Sidebar";
+import { supportedSentence } from "./connections/supported";
 import { toIpcError, useConnections } from "./connections/useConnections";
 import { SettingsDialog, UpdateFooter, useUpdates } from "./settings/Updates";
 
@@ -227,7 +228,7 @@ export function App() {
             />
           )
         ) : view.kind === "connection" && selected ? null : (
-          <Welcome hasConnections={all.length > 0} onNew={() => setView({ kind: "new" })} />
+          <Welcome hasConnections={all.length > 0} supported={supportedSentence(engines)} onNew={() => setView({ kind: "new" })} />
         )}
         {/* Open connections stay mounted while you look at another one, keeping their tabs and staged edits. */}
         {all
@@ -329,7 +330,7 @@ export function App() {
   );
 }
 
-function Welcome({ hasConnections, onNew }: { hasConnections: boolean; onNew: () => void }) {
+function Welcome({ hasConnections, supported, onNew }: { hasConnections: boolean; supported: string | null; onNew: () => void }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   useEffect(() => {
     api.app.getInfo().then(setInfo).catch(() => undefined);
@@ -337,7 +338,7 @@ function Welcome({ hasConnections, onNew }: { hasConnections: boolean; onNew: ()
   return (
     <div className="m-auto flex flex-col items-center gap-2 p-8 text-center">
       <p className="text-xl">{hasConnections ? "Pick a connection on the left." : "Connect to a database to get started."}</p>
-      <p className="text-sm text-muted">PostgreSQL, MySQL, MariaDB, SQL Server, SQLite and MongoDB are supported today.</p>
+      {supported && <p className="text-sm text-muted">{supported}</p>}
       <Button variant="primary" className="mt-4" onClick={onNew}>
         New connection
       </Button>
