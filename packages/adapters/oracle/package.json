@@ -18,6 +18,6 @@
     "oracledb": "^26.1.0"
   },
   "devDependencies": {
-    "@types/oracledb": "^26.0.1"
+    "@types/oracledb": "^26.1.0"
   }
 }
