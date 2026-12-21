@@ -10,7 +10,7 @@
     "test:integration": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "3.1189.0",
+    "@aws-sdk/client-dynamodb": "3.1193.0",
     "@tessera/adapter-cassandra": "workspace:*",
     "@tessera/adapter-dynamodb": "workspace:*",
     "@tessera/adapter-memory": "workspace:*",
@@ -27,6 +27,6 @@
   },
   "devDependencies": {
     "@types/ssh2": "1.15.6",
-    "testcontainers": "^12.2.2"
+    "testcontainers": "^12.2.3"
   }
 }
