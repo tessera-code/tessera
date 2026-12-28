@@ -15,9 +15,9 @@
   },
   "dependencies": {
     "@tessera/core": "workspace:*",
-    "oracledb": "^26.1.0"
+    "oracledb": "^26.2.0"
   },
   "devDependencies": {
-    "@types/oracledb": "^26.0.1"
+    "@types/oracledb": "^26.1.0"
   }
 }
