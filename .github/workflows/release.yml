@@ -41,7 +41,7 @@ jobs:
       tag: ${{ steps.release.outputs.tag_name }}
     steps:
       - id: release
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         with:
           # A token from a GitHub App or a fine-grained PAT (contents and pull
           # requests: write) lets CI run on release PRs. Without it the built-in
